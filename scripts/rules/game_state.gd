@@ -45,6 +45,8 @@ const MELEE_COOLDOWN := 0.7
 const FIRE_TOLERANCE := 0.06
 
 var layout: MapLayout
+## For the gun range: rounds never start, guns are free and ammo never runs out.
+var is_practice := false
 var phase := Phase.INTERMISSION
 var round_number := 0
 var time_left := FIRST_INTERMISSION
@@ -134,6 +136,8 @@ func quote(id: int, station_id: int) -> Dictionary:
 	var player := players[id]
 	var station := layout.stations[station_id]
 	var price := Shop.station_price(station)
+	if is_practice:
+		return {price = 0, refusal = ""}
 	match station.kind:
 		&"weapon":
 			var owned := player.weapon_slot(station.item)
@@ -177,7 +181,7 @@ func tick(delta: float) -> void:
 		_tick_player(id, players[id], delta)
 		if is_over():
 			return
-	if phase == Phase.INTERMISSION:
+	if phase == Phase.INTERMISSION and not is_practice:
 		time_left -= delta
 		if time_left <= 0.0:
 			_start_round()
@@ -344,6 +348,8 @@ func start_reload(id: int) -> void:
 	var stats: Dictionary = Shop.WEAPONS[weapon.id]
 	if player.action.get("kind") == &"reload" or weapon.mag >= stats.mag:
 		return
+	if is_practice:
+		weapon.reserve = stats.reserve
 	if weapon.reserve <= 0:
 		if weapon.mag <= 0:
 			notice.emit(id, "Out of ammo")
@@ -489,6 +495,8 @@ func _give_weapon(player: PlayerState, item: StringName) -> void:
 	var owned := player.weapon_slot(item)
 	if owned != -1:
 		_refill(player.weapons[owned])
+		if is_practice:
+			player.slot = owned
 	elif player.weapons.size() < 2:
 		player.weapons.append(Shop.new_weapon(item))
 		player.slot = 1

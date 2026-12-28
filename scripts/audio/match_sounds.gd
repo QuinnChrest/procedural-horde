@@ -262,7 +262,7 @@ func _on_player_changed(id: int) -> void:
 		return
 	if now.points < before.points:
 		play(&"buy")
-	elif now.slot != before.slot:
+	elif now.slot != before.slot or now.weapon != before.weapon:
 		play(&"swap")
 
 

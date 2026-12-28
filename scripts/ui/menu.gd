@@ -8,6 +8,7 @@ signal join_pressed(address: String)
 signal start_pressed
 signal leave_pressed
 signal quit_pressed
+signal range_pressed
 
 const MAX_NAME := 16
 
@@ -60,6 +61,9 @@ func _ready() -> void:
 	_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join.add_child(_address)
 	_button(join, "Join", func() -> void: join_pressed.emit(_address.text.strip_edges()))
+	# For development, so exported builds leave it out.
+	if OS.is_debug_build():
+		_button(_main, "Gun range", range_pressed.emit)
 	_main.add_child(VolumeSlider.new())
 	_button(_main, "Quit", quit_pressed.emit)
 	_lobby = _column(columns)
