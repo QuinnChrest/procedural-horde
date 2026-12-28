@@ -125,6 +125,24 @@ func test_client_purchase_reaches_everyone() -> void:
 	assert_eq(client.state.players[client_id].points, 5000 - door.cost)
 
 
+func test_client_hears_the_run() -> void:
+	var heard := []
+	client.get_node("Sounds").played.connect(func(sound: StringName, _at: Vector3) -> void: heard.append(sound))
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var zombie := host.spawn_zombie(0)
+	host.state.tear_board(0)
+	host.state.doors_open[0] = true
+	host.state.door_opened.emit(0)
+	host.state.damage_player(client_id, 10.0)
+	await wait_seconds(0.8)
+	host._kill_zombie.rpc(zombie.zombie_id)
+	await wait_seconds(0.3)
+	for sound: StringName in [&"round_start", &"board_break", &"door_open", &"hurt"]:
+		assert_eq(heard.count(sound), 1, sound)
+	assert_eq(heard.count(&"zombie_death"), 1)
+
+
 func test_leaving_client_is_removed_from_the_run() -> void:
 	# The real game closes the run along with the connection.
 	client.process_mode = Node.PROCESS_MODE_DISABLED

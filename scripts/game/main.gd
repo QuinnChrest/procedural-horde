@@ -4,7 +4,6 @@ extends Node
 
 const PORT := 24817
 const MAX_PLAYERS := 4
-const SETTINGS := "user://settings.cfg"
 
 ## Overridden by tests, so they never touch real scores.
 var leaderboard := Leaderboard.new()
@@ -21,6 +20,7 @@ var _runs_begun := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	VolumeSlider.apply_saved()
 	var options := _dev_options()
 	_bot = _bot or options.has("bot")
 	if options.has("board"):
@@ -47,9 +47,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func() -> void: leave("Could not reach that address."))
 	multiplayer.server_disconnected.connect(func() -> void: leave("The host closed the game."))
-	var settings := ConfigFile.new()
-	settings.load(SETTINGS)
-	menu.set_player_name(settings.get_value("player", "name", ""))
+	menu.set_player_name(Settings.read("player", "name", ""))
 	menu.open(leaderboard, online)
 	_run_dev_options(options)
 
@@ -69,9 +67,7 @@ func _process(_delta: float) -> void:
 func _save_name() -> void:
 	if _bot:
 		return
-	var settings := ConfigFile.new()
-	settings.set_value("player", "name", menu.player_name())
-	settings.save(SETTINGS)
+	Settings.write("player", "name", menu.player_name())
 
 
 func _start_alone(is_daily: bool) -> void:
@@ -291,6 +287,8 @@ func _quit_after(seconds: float) -> void:
 				runs = _runs_begun, results = _results_shown, saved = leaderboard.top(Leaderboard.Board.ROUND, game.config.date).size(),
 				zombies_seen = game._next_zombie_id - 1}))
 	leave()
+	# The sound thread needs a moment to let go of anything still playing.
+	await get_tree().create_timer(0.3).timeout
 	get_tree().quit()
 
 

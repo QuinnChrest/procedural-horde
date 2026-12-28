@@ -1,6 +1,6 @@
 extends Node
 ## Dev tool: renders the main moments of the game to res://screenshots/.
-## Run: godot --path . res://tools/screenshots.tscn
+## Run: godot --audio-driver Dummy --path . res://tools/screenshots.tscn
 
 const BOARD := "user://test_screenshots.json"
 
@@ -24,6 +24,9 @@ func _ready() -> void:
 	var window := game.layout.windows[0]
 	_stand(player, window.inside - (window.outside - window.inside) * 2, MapLayout.edge_center(window.edge) + Vector3.UP * 1.3)
 	await _shoot("2_start_room")
+	_main._set_paused(true)
+	await _shoot("2_paused")
+	_main._set_paused(false)
 	game.state.time_left = 0.01
 	await get_tree().create_timer(0.2).timeout
 	game._to_spawn = 0
@@ -58,6 +61,8 @@ func _ready() -> void:
 	await _shoot("6_overhead")
 	game.state.damage_player(1, 9999)
 	await _shoot("7_results")
+	_main.leave()
+	await get_tree().create_timer(0.3).timeout
 	DirAccess.remove_absolute(BOARD)
 	get_tree().quit()
 

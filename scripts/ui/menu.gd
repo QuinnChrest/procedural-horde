@@ -59,6 +59,7 @@ func _ready() -> void:
 	join.add_child(_address)
 	_button(join, "Join", func() -> void: join_pressed.emit(_address.text.strip_edges()))
 	_button(_main, "Practice on a random map", practice_pressed.emit)
+	_main.add_child(VolumeSlider.new())
 	_button(_main, "Quit", quit_pressed.emit)
 	_lobby = _column(columns)
 	_lobby_text = _text(_lobby, "", 20)

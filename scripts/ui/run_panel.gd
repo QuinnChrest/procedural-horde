@@ -11,6 +11,7 @@ var _detail: Label
 var _boards: BoardsView
 var _resume: Button
 var _again: Button
+var _volume: VolumeSlider
 
 
 func _ready() -> void:
@@ -30,6 +31,9 @@ func _ready() -> void:
 	_detail = _text(column, 22)
 	_boards = BoardsView.new()
 	column.add_child(_boards)
+	_volume = VolumeSlider.new()
+	_volume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(_volume)
 	_resume = _button(column, "Resume", resume_pressed)
 	_again = _button(column, "Play again", again_pressed)
 	_button(column, "Leave", leave_pressed)
@@ -40,6 +44,7 @@ func open_pause(is_solo: bool) -> void:
 	_title.text = "Paused" if is_solo else "Menu"
 	_detail.text = "" if is_solo else "The game keeps running for everyone."
 	_boards.hide()
+	_volume.show()
 	_resume.show()
 	_again.hide()
 	show()
@@ -54,6 +59,7 @@ func open_results(game: GameMatch, board: Leaderboard, online: OnlineBoard) -> v
 	if game.config.daily:
 		_boards.show_day(board, online, game.config.date)
 	_resume.hide()
+	_volume.hide()
 	_again.visible = game.is_host()
 	show()
 

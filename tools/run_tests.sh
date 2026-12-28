@@ -11,7 +11,7 @@ server_tests=$!
 for file in tests/test_*.gd; do
 	name=$(basename "$file" .gd)
 	# Fixed steps run faster than real time; real sockets need the real clock.
-	speed=(--fixed-fps 60); case "$name" in test_network|test_online) speed=() ;; esac
+	speed=(--fixed-fps 60); case "$name" in test_network|test_online|test_sound) speed=() ;; esac
 	"$godot" --headless "${speed[@]}" --path . -s res://addons/gut/gut_cmdln.gd -gconfig= -gtest="res://$file" -gexit >"$logs/$name" 2>&1 &
 	pids+=($!); names+=("$name")
 done

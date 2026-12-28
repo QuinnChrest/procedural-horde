@@ -12,6 +12,10 @@ extends Node3D
 signal finished
 signal notice_shown(text: String)
 signal hit_shown(killed: bool)
+signal shot_fired(id: int)
+signal trigger_clicked
+signal swung
+signal zombie_killed(at: Vector3)
 
 const SNAPSHOT_INTERVAL := 0.05
 const CLOCK_INTERVAL := 0.5
@@ -67,6 +71,10 @@ func _ready() -> void:
 	state.door_opened.connect(nav.open_door)
 	state.player_left.connect(_remove_player)
 	state.round_changed.connect(_on_round_changed)
+	var sounds := MatchSounds.new()
+	sounds.name = "Sounds"
+	add_child(sounds)
+	sounds.setup(self)
 	if show_hud:
 		var hud := Hud.new()
 		add_child(hud)
@@ -297,6 +305,8 @@ func pull_trigger(just_pressed: bool) -> void:
 		return
 	if weapon.mag <= 0 or player.state().action.get("kind") == &"reload":
 		if weapon.mag <= 0:
+			if just_pressed:
+				trigger_clicked.emit()
 			request(&"reload")
 		return
 	var hits := []
@@ -319,6 +329,7 @@ func swing() -> void:
 	var hits := []
 	_trace(player, -player.command.aim_basis().z, MELEE_RANGE, hits)
 	player.kick_gun(-3.0)
+	swung.emit()
 	if not is_host():
 		state.try_melee(local_id())
 	_receive_swing.rpc_id(1, player.command.yaw, player.command.pitch, hits)
@@ -487,6 +498,7 @@ func _kill_zombie(id: int) -> void:
 		return
 	zombies.erase(id)
 	var from := zombie.global_transform
+	zombie_killed.emit(from.origin)
 	var body := zombie.release_body()
 	zombie.queue_free()
 	add_child(body)
@@ -560,6 +572,7 @@ func _show_shot(id: int, ends: PackedVector3Array) -> void:
 		return
 	var player := players[id]
 	player.kick_gun(1.0)
+	shot_fired.emit(id)
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(1.0, 0.8, 0.4)
 	flash.light_energy = 3.0

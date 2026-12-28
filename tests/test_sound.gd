@@ -1,0 +1,202 @@
+extends GutTest
+## Which sounds play, and when. How they sound needs a person.
+
+const SETTINGS := "user://test_settings.cfg"
+
+var game: GameMatch
+var sounds: MatchSounds
+var heard: Array = []
+var _real_settings := ""
+var _real_volume := 1.0
+
+
+func before_all() -> void:
+	_real_settings = Settings.path
+	_real_volume = AudioServer.get_bus_volume_linear(0)
+	Settings.path = SETTINGS
+
+
+func after_all() -> void:
+	Settings.path = _real_settings
+	AudioServer.set_bus_volume_linear(0, _real_volume)
+
+
+func before_each() -> void:
+	game = GameMatch.new()
+	game.show_hud = false
+	game.setup({seed = 3, date = "2027-01-01", daily = false, names = {1: "Tester"}})
+	add_child(game)
+	sounds = game.get_node("Sounds")
+	heard = []
+	sounds.played.connect(func(sound: StringName, _at: Vector3) -> void: heard.append(sound))
+
+
+func after_each() -> void:
+	game.free()
+	DirAccess.remove_absolute(SETTINGS)
+
+
+## Starts round 1 with no zombies coming, and forgets the sounds so far.
+func _start_round() -> void:
+	game.state.tick(100.0)
+	game._to_spawn = 0
+	heard.clear()
+
+
+func _place_zombie(offset: Vector3) -> Zombie:
+	var zombie := game.spawn_zombie(0)
+	zombie.speed = 0.0
+	zombie.hp = 100000.0
+	zombie.place(game.local_player().global_position + offset)
+	return zombie
+
+
+func test_every_sound_file_is_audible_and_unclipped() -> void:
+	var names: Array = Array(DirAccess.get_files_at("res://sounds")).filter(func(f: String) -> bool: return f.ends_with(".wav"))
+	assert_gt(names.size(), 30)
+	for file: String in names:
+		var bytes := FileAccess.get_file_as_bytes("res://sounds/" + file)
+		var loudest := 0
+		for i in range(44, bytes.size() - 1, 2):
+			loudest = maxi(loudest, absi(bytes.decode_s16(i)))
+		assert_between(loudest, 8000, 32000, file)
+		assert_not_null(load("res://sounds/" + file), file)
+
+
+func test_every_sound_the_game_names_exists() -> void:
+	var pattern := RegEx.create_from_string('(?:play|play_at|_play_by)(?:\\.bind)?\\((?:id, )?&"(\\w+)"|&"(\\w+)" if|else &"(\\w+)"')
+	var wanted: Array = MatchSounds.TAKES.keys()
+	for weapon: StringName in Shop.WEAPONS:
+		wanted.append("shot_%s" % weapon)
+	for found in pattern.search_all(FileAccess.get_file_as_string("res://scripts/audio/match_sounds.gd")):
+		wanted.append(found.get_string(1) + found.get_string(2) + found.get_string(3))
+	assert_gt(wanted.size(), 30)
+	var used := {}
+	for sound: String in wanted:
+		for path: String in MatchSounds.files(sound):
+			used[path.get_file()] = true
+			assert_true(FileAccess.file_exists(path), path)
+	for file in DirAccess.get_files_at("res://sounds"):
+		if file.ends_with(".wav"):
+			assert_has(used, file, "nothing plays this file")
+
+
+func test_every_sound_file_is_credited() -> void:
+	var credits := FileAccess.get_file_as_string("res://ASSETS.md")
+	for file in DirAccess.get_files_at("res://sounds"):
+		if file.ends_with(".wav"):
+			assert_string_contains(credits, "| `%s` | " % file.get_basename())
+
+
+func test_round_cues_play_once_each() -> void:
+	game.state.tick(100.0)
+	game._to_spawn = 0
+	for i in 5:
+		game.state.round_changed.emit()
+	assert_eq(heard, [&"round_start"])
+	while game.state.phase == GameState.Phase.ROUND:
+		game.state.zombie_died()
+	assert_eq(heard, [&"round_start", &"round_end"])
+	game.state.damage_player(1, 9999.0)
+	assert_eq(heard.count(&"game_over"), 1)
+	assert_eq(heard.count(&"downed"), 1)
+
+
+func test_tearing_and_nailing_boards_sound_different() -> void:
+	game.state.tear_board(0)
+	assert_eq(heard, [&"board_break"])
+	game.state.windows[0] += 1
+	game.state.window_changed.emit(0)
+	game.state.window_changed.emit(0)
+	assert_eq(heard, [&"board_break", &"board_nail"])
+
+
+func test_a_shotgun_blast_gives_one_shot_and_one_hit() -> void:
+	_start_round()
+	game.state.players[1].weapons = [Shop.new_weapon(&"shotgun")]
+	var zombie := _place_zombie(Vector3(0, 0, -1.6))
+	var player := game.local_player()
+	await wait_physics_frames(3)
+	player.command.look_along(zombie.global_position + Vector3.UP - player.eye_position())
+	game.pull_trigger(true)
+	await wait_process_frames(3)
+	assert_eq(heard.count(&"shot_shotgun"), 1)
+	assert_eq(heard.count(&"hit"), 1)
+
+
+func test_reload_and_empty_gun() -> void:
+	_start_round()
+	var weapon := game.state.players[1].weapon()
+	weapon.mag = 1
+	weapon.reserve = 5
+	game.state.player_changed.emit(1)
+	heard.clear()
+	game.state.start_reload(1)
+	await wait_seconds(1.6)
+	assert_eq(heard, [&"reload_start", &"reload_end"])
+	weapon.mag = 0
+	weapon.reserve = 0
+	heard.clear()
+	for i in 30:
+		game.pull_trigger(i == 0)
+		game.state.start_reload(1)
+	assert_eq(heard.count(&"dry_fire"), 1)
+	assert_eq(heard.count(&"denied"), 1, "holding the trigger must not spam")
+
+
+func test_buying_hurting_and_regenerating() -> void:
+	game.state.players[1].points = 5000
+	game.state.player_changed.emit(1)
+	heard.clear()
+	game.state._pay(1, 100)
+	assert_eq(heard, [&"buy"])
+	game.state.damage_player(1, 10.0)
+	assert_eq(heard, [&"buy", &"hurt"])
+	game.state.players[1].hp = 100.0
+	game.state.player_changed.emit(1)
+	assert_eq(heard.size(), 2)
+
+
+func test_a_close_zombie_growls_soon_and_often() -> void:
+	_start_round()
+	_place_zombie(Vector3(0, 0, 3.0))
+	# Too far to be attacked, so growls are all there is to hear.
+	await wait_seconds(5.0)
+	var growls := heard.count(&"growl")
+	assert_between(growls, 2, 6)
+
+
+func test_zombies_are_heard_from_their_side() -> void:
+	_start_round()
+	game.local_player().command.set_from(Vector2.ZERO, 0.0, 0.0, false)
+	var capture := AudioEffectCapture.new()
+	AudioServer.add_bus_effect(0, capture)
+	AudioServer.set_bus_volume_linear(0, 1.0)
+	for side: float in [-1.0, 1.0]:
+		await wait_seconds(1.0)
+		capture.clear_buffer()
+		sounds.play_at(&"growl_1", game.local_player().eye_position() + Vector3(3.0 * side, 0, 0))
+		await wait_seconds(0.6)
+		var energy := Vector2.ZERO
+		for frame in capture.get_buffer(capture.get_frames_available()):
+			energy += frame * frame
+		gut.p("side %d: left %.3f, right %.3f" % [side, energy.x, energy.y])
+		if side < 0:
+			assert_gt(energy.x, energy.y * 1.5)
+		else:
+			assert_gt(energy.y, energy.x * 1.5)
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+
+
+func test_volume_and_name_are_both_kept() -> void:
+	Settings.write("player", "name", "Mara")
+	var slider := VolumeSlider.new()
+	add_child_autofree(slider)
+	slider._slider.value = 0.3
+	Settings.write("player", "name", "Theo")
+	AudioServer.set_bus_volume_linear(0, 1.0)
+	VolumeSlider.apply_saved()
+	assert_almost_eq(AudioServer.get_bus_volume_linear(0), 0.3, 0.001)
+	assert_eq(Settings.read("player", "name", ""), "Theo")
+	slider._slider.value = 0.0
+	assert_eq(AudioServer.get_bus_volume_linear(0), 0.0)
