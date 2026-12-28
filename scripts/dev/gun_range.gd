@@ -1,9 +1,12 @@
 class_name GunRange
 extends MapBuilder
-## A hand-made place to look at and shoot every gun. No rounds, no zombies, and
+## A hand-made place to look at the characters, and to shoot every gun. No rounds, and
 ## nothing costs anything. It is not a generated map and has no seed.
 ##
 ## Guns stand in a row on turning displays. Past them are targets at set distances.
+## Beside the start are a mirror and one zombie in each outfit. They are only models: they
+## swing at anyone close, but never hurt or die. Behind the start,
+## one of each walk goes up at the pace of round 1 and comes back at that of round 10.
 
 const ROOM := Rect2i(1, 1, 12, 32)
 const STAND_ROW := 27
@@ -19,8 +22,25 @@ const DARK := Color(0.2, 0.21, 0.23)
 const TURN_SPEED := 0.5
 ## Seconds bullet marks stay, long enough to read a gun's spread.
 const MARK_TIME := 12.0
+const MIRROR := Vector2(4.0, 2.3)
+## Where the mirror hangs and the zombies stand, in metres from the front wall.
+const MIRROR_AT := 45.0
+const ZOMBIES_FROM := 42.6
+const ZOMBIE_GAP := 1.15
+## The walkers: outfit, distance from the front wall, and which of Figure.GAITS.
+const WALKERS: Array[Array] = [[0, 47.0, 0], [1, 47.65, 1], [4, 48.3, 2], [2, 48.95, 4]]
+const WALK_FROM := 4.0
+const WALK_TO := 15.5
 
 var _displays: Array[Node3D] = []
+var mirror: Mirror
+var zombies: Array[Figure] = []
+## How far into clawing each zombie is.
+var _attacks: Array[float] = []
+var _headings: Array[float] = []
+## Seconds since each zombie began its last swing.
+var _swings: Array[float] = []
+var _arms: Array[int] = []
 
 
 static func plan() -> MapLayout:
@@ -88,11 +108,66 @@ func setup(state: GameState) -> void:
 	Shapes.box(self, Vector3(size.x - 0.4, 0.01, 0.1), Vector3(middle.x, 0.005, line), Color(0.9, 0.75, 0.1))
 	for i in DISTANCES.size():
 		_build_targets(middle.x, line, DISTANCES[i], i)
+	mirror = Mirror.create(MIRROR, world.environment)
+	mirror.position = Vector3(ROOM.position.x * MapLayout.CELL + THICK / 2 + 0.04, MIRROR.y / 2 + 0.12, MIRROR_AT)
+	mirror.rotation.y = PI / 2
+	add_child(mirror)
+	for i in Outfits.ZOMBIES.size():
+		_build_zombie(i, Vector3(ROOM.end.x * MapLayout.CELL - 1.2, 0, ZOMBIES_FROM + i * ZOMBIE_GAP), (Outfits.ZOMBIES[i].name as String).capitalize())
+	for walker in WALKERS:
+		# Spread out, so their names can be read.
+		_build_zombie(walker[0], Vector3(WALK_FROM + 2.8 * _headings.size(), 0, walker[1]), Figure.GAITS[walker[2]].name)
 
 
 func _process(delta: float) -> void:
 	for display in _displays:
 		display.rotation.y += delta * TURN_SPEED
+	var viewer := get_viewport().get_camera_3d()
+	for i in zombies.size():
+		var walker := i - Outfits.ZOMBIES.size()
+		if walker >= 0:
+			_walk(zombies[i], walker, delta)
+		var near := viewer != null and Vector2(viewer.global_position.x - zombies[i].position.x, viewer.global_position.z - zombies[i].position.z).length() < Zombie.CLAW_RANGE
+		_attacks[i] = move_toward(_attacks[i], 1.0 if near else 0.0, delta * 4.0)
+		_swings[i] += delta
+		if near and _attacks[i] == 1.0 and _swings[i] > Zombie.ATTACK_INTERVAL:
+			_swings[i] = 0.0
+			_arms[i] = 1 - _arms[i]
+		if walker < 0:
+			var facing := PI / 2
+			if near:
+				facing = atan2(zombies[i].position.x - viewer.global_position.x, zombies[i].position.z - viewer.global_position.z)
+			zombies[i].rotation.y = rotate_toward(zombies[i].rotation.y, facing, delta * 4.0)
+		var habit: int = WALKERS[walker][2] if walker >= 0 else i
+		zombies[i].shamble(delta, habit, _attacks[i], _swings[i], _arms[i])
+
+
+## Up and down between two points, turning at each end.
+func _walk(figure: Figure, walker: int, delta: float) -> void:
+	if figure.position.x > WALK_TO:
+		_headings[walker] = -1.0
+	elif figure.position.x < WALK_FROM:
+		_headings[walker] = 1.0
+	figure.rotation.y = rotate_toward(figure.rotation.y, -PI / 2 * _headings[walker], delta * 5.0)
+	var pace := GameState.zombie_speed(1 if _headings[walker] > 0.0 else 10, 0.5)
+	figure.position -= figure.basis.z * pace * delta
+
+
+func _build_zombie(outfit: int, at: Vector3, title: String) -> void:
+	var figure := Figure.create(Outfits.zombie(outfit), Zombie.SIZE)
+	figure.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	figure.position = at
+	figure.rotation.y = PI / 2
+	add_child(figure)
+	zombies.append(figure)
+	_attacks.append(0.0)
+	# Out of step, so they do not swing together.
+	_swings.append(1.0 + zombies.size() * 0.13)
+	_arms.append(zombies.size() % 2)
+	if zombies.size() > Outfits.ZOMBIES.size():
+		_headings.append(1.0)
+	Shapes.body(figure, Vector3(0.45, 1.58, 0.35), Vector3(0, 0.79, 0), Layers.WORLD)
+	Shapes.label(figure, title, Vector3(0, 1.85, 0), 30).billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 
 
 func _wall(size: Vector3, at: Vector3) -> void:
