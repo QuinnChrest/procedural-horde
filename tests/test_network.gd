@@ -1,0 +1,139 @@
+extends GutTest
+## Two peers in one process, talking over a real localhost connection.
+
+const PORT := 47193
+
+var host: GameMatch
+var client: GameMatch
+var client_id := 0
+
+
+func before_each() -> void:
+	var host_peer := ENetMultiplayerPeer.new()
+	host_peer.set_bind_ip("127.0.0.1")
+	assert_eq(host_peer.create_server(PORT, 3), OK)
+	var client_peer := ENetMultiplayerPeer.new()
+	assert_eq(client_peer.create_client("127.0.0.1", PORT), OK)
+	var host_side := _add_side("HostSide", host_peer)
+	var client_side := _add_side("ClientSide", client_peer)
+	await wait_until(func() -> bool: return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED \
+			and not host_side.multiplayer.get_peers().is_empty(), 5.0)
+	client_id = client_peer.get_unique_id()
+	host = _add_game(host_side)
+	client = _add_game(client_side)
+	await wait_until(func() -> bool: return host.is_everyone_ready(), 5.0)
+
+
+func after_each() -> void:
+	for game: GameMatch in [host, client]:
+		var side := game.get_parent()
+		var path := side.get_path()
+		game.multiplayer.multiplayer_peer.close()
+		side.free()
+		get_tree().set_multiplayer(null, path)
+
+
+## Each side has its own physics world, as it would on a separate machine.
+func _add_side(side_name: String, peer: MultiplayerPeer) -> SubViewport:
+	var side := SubViewport.new()
+	side.name = side_name
+	side.own_world_3d = true
+	add_child(side)
+	var api := SceneMultiplayer.new()
+	get_tree().set_multiplayer(api, side.get_path())
+	api.multiplayer_peer = peer
+	return side
+
+
+func _add_game(side: SubViewport) -> GameMatch:
+	var game := GameMatch.new()
+	game.name = "Match"
+	game.show_hud = false
+	game.setup({seed = 3, date = "2027-01-01", daily = true, names = {1: "Host", client_id: "Client"}})
+	side.add_child(game)
+	return game
+
+
+func test_both_sides_have_the_same_map_and_players() -> void:
+	assert_true(host.is_everyone_ready())
+	assert_eq(client.layout.fingerprint(), host.layout.fingerprint())
+	assert_eq(client.players.size(), 2)
+
+
+func test_client_walks_at_once_and_agrees_with_the_host() -> void:
+	var mine := client.local_player()
+	var theirs := host.players[client_id]
+	var start := mine.global_position
+	mine.bot = WalkingBot.new()
+	await wait_seconds(1.0)
+	assert_gt(start.distance_to(mine.global_position), 1.0)
+	mine.bot = null
+	await wait_seconds(0.6)
+	assert_lt(mine.global_position.distance_to(theirs.global_position), 0.1)
+
+
+func test_client_sees_zombies_move_and_can_kill_them() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var zombie := host.spawn_zombie(0)
+	await wait_seconds(0.3)
+	assert_eq(client.zombies.size(), 1)
+	var copy := client.zombies[zombie.zombie_id]
+	var from := copy.global_position
+	await wait_seconds(1.5)
+	assert_gt(from.distance_to(copy.global_position), 0.5)
+	assert_lt(copy.global_position.distance_to(zombie.global_position), 0.5)
+	zombie.speed = 0.0
+	zombie.hp = 40.0
+	var shooter := client.local_player()
+	zombie.place(host.players[client_id].global_position + Vector3(0, 0, -2.0))
+	await wait_seconds(0.5)
+	shooter.command.look_along(copy.global_position + Vector3.UP * 1.47 - shooter.eye_position())
+	await wait_physics_frames(3)
+	client.pull_trigger(true)
+	await wait_seconds(0.4)
+	assert_eq(host.zombies.size(), 0)
+	assert_eq(client.zombies.size(), 0)
+	assert_eq(client.state.players[client_id].kills, 1)
+	assert_eq(host.state.players[client_id].kills, 1)
+
+
+func test_impossible_hits_are_rejected() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var zombie := host.spawn_zombie(0)
+	await wait_seconds(0.2)
+	var away := zombie.global_position - host.players[client_id].global_position
+	client._receive_shot.rpc_id(1, atan2(away.x, away.z), 0.0, [[zombie.zombie_id, true]])
+	client._receive_shot.rpc_id(1, 0.0, 0.0, ["junk", [1], [999, true]])
+	await wait_seconds(0.4)
+	assert_eq(zombie.hp, GameState.zombie_hp(1))
+
+
+func test_client_purchase_reaches_everyone() -> void:
+	var door := host.layout.doors[0]
+	var side := 0 if door.rooms[0] == host.layout.start_room else 1
+	var at := MapLayout.cell_center(door.cells[side])
+	host.players[client_id].teleport(at)
+	client.local_player().teleport(at)
+	host.state.players[client_id].points = 5000
+	await wait_seconds(0.3)
+	client.request(&"door", 0)
+	await wait_seconds(0.4)
+	assert_true(host.state.doors_open[0])
+	assert_true(client.state.doors_open[0])
+	assert_eq(client.state.players[client_id].points, 5000 - door.cost)
+
+
+func test_leaving_client_is_removed_from_the_run() -> void:
+	# The real game closes the run along with the connection.
+	client.process_mode = Node.PROCESS_MODE_DISABLED
+	client.multiplayer.multiplayer_peer.close()
+	await wait_until(func() -> bool: return host.players.size() == 1, 5.0)
+	assert_eq(host.state.players.size(), 1)
+	assert_false(host.state.is_over())
+
+
+class WalkingBot extends Bot:
+	func think(player: Player, _game: GameMatch) -> void:
+		player.command.move = Vector2(0, -1)
