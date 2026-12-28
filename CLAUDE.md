@@ -25,6 +25,9 @@ Run from Git Bash. Godot was installed with winget and is not on PATH:
 Run both test scripts before committing a change to the game. Look at `tools/screenshots.tscn` output after
 changing anything visible.
 
+After a pull request is merged, update `main` and delete the local branch. Merges are squashed, so git needs
+`git branch -D`; first check that `git diff <branch> <merge commit>` is empty.
+
 ## Rules that are easy to break
 
 - **Maps:** map code draws random numbers only from the generator's `_rng` (a `MapRng`). The look of a map uses `_hash`. Any change that alters maps must
