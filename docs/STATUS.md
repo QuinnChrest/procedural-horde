@@ -4,7 +4,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 ## Working
 
-- Daily map from the UTC date, plus practice maps
+- Daily map from the UTC date, plus custom maps by seed, alone or in co-op
+- Farm theme, the first map theme: four palettes, three kinds of field
 - Rounds, eight weapons, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - Downing and reviving; co-op for up to four over the network
 - Local leaderboards, and an online server that is ready to host
@@ -14,17 +15,20 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 | Part | Tested by |
 |---|---|
-| Solo play, difficulty | A person: felt about right |
+| Solo play, difficulty | A person: felt about right, on the first indoor maps and again on a farm |
 | Sounds | A person listened while playing: good, after the melee swing was replaced |
 | Map generation | Automatic checks on 2,000 maps |
+| Farm look | Screenshots only |
+| Seeds | Automatic tests |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
 | Co-op difficulty | Nobody yet |
 | Leaderboard server | Automatic tests on one PC. **Never** hosted; the Railway steps are untested |
 
 ## Known gaps
 
-- No music
-- Everything is made of plain boxes: no models, textures or animation
+- No music, and no farm sounds
+- Every map is a farm until there is a second theme
+- Everything is made of simple shapes and textures drawn in code: no models or animation
 - Friends cannot join a run in progress
 - Playing over the internet needs the host to forward UDP port 24817, or a VPN
 - The leaderboard server trusts the scores it is sent, so a determined player can fake one
@@ -50,7 +54,9 @@ Suggestions, not decisions. Roughly in order of value:
 | Weapons, perks, prices | `scripts/rules/shop.gd` |
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
-| Map size, rooms, names | `scripts/map/map_generator.gd` (raise `VERSION`) |
-| Colours, lighting, how things look | `scripts/map/map_builder.gd`, `scripts/actors/`. Changing the number of `THEMES` alters maps |
+| Farm size, rooms, names, furniture | `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
+| Doors, windows, shops on maps | `scripts/map/map_generator.gd` (raise `VERSION`) |
+| Colours, lighting, how the farm looks | `scripts/map/themes/farm_look.gd`. Changing `LOOKS` alters maps |
+| Zombies, players | `scripts/actors/` |
 | Which sound plays when, and how loud | `scripts/audio/match_sounds.gd` |
 | How a sound is made | [tools/sounds/README.md](../tools/sounds/README.md) |

@@ -3,7 +3,6 @@ extends CanvasLayer
 ## Title screen and co-op lobby. Reports choices through signals only.
 
 signal solo_pressed
-signal practice_pressed
 signal host_pressed
 signal join_pressed(address: String)
 signal start_pressed
@@ -12,6 +11,7 @@ signal quit_pressed
 
 const MAX_NAME := 16
 
+var picker: MapPicker
 var _name: LineEdit
 var _address: LineEdit
 var _main: Control
@@ -41,6 +41,8 @@ func _ready() -> void:
 	_day = _text(page, "", 24)
 	_message = _text(page, "", 20)
 	_message.modulate = Color(1.0, 0.8, 0.4)
+	picker = MapPicker.new()
+	page.add_child(picker)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override(&"separation", 120)
 	page.add_child(columns)
@@ -58,7 +60,6 @@ func _ready() -> void:
 	_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join.add_child(_address)
 	_button(join, "Join", func() -> void: join_pressed.emit(_address.text.strip_edges()))
-	_button(_main, "Practice on a random map", practice_pressed.emit)
 	_main.add_child(VolumeSlider.new())
 	_button(_main, "Quit", quit_pressed.emit)
 	_lobby = _column(columns)
@@ -68,6 +69,8 @@ func _ready() -> void:
 	_lobby.hide()
 	_boards = BoardsView.new()
 	columns.add_child(_boards)
+	# The boards are for the map of the day only.
+	picker.changed.connect(func() -> void: _boards.visible = picker.is_daily())
 
 
 func player_name() -> String:
@@ -84,12 +87,14 @@ func open(board: Leaderboard, online: OnlineBoard, message: String = "") -> void
 	_message.text = message
 	_lobby.hide()
 	_main.show()
+	picker.show()
 	refresh_day(board, online)
 
 
 func refresh_day(board: Leaderboard, online: OnlineBoard) -> void:
 	_shown_date = Daily.today()
-	_day.set_meta(&"title", MapGenerator.generate(Daily.seed_for(_shown_date)).title)
+	var map_seed := Daily.seed_for(_shown_date)
+	_day.set_meta(&"title", "%s   Seed %d" % [MapGenerator.generate(map_seed).title, map_seed])
 	_boards.show_day(board, online, _shown_date)
 
 
@@ -103,6 +108,8 @@ func show_lobby(text: String, can_start: bool) -> void:
 	_lobby.show()
 	_lobby_text.text = text
 	_start.visible = can_start
+	# Only the host chooses the map.
+	picker.visible = can_start
 
 
 func _process(_delta: float) -> void:

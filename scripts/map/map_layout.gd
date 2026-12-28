@@ -15,9 +15,18 @@ const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vec
 
 var map_seed := 0
 var title := ""
-var theme := 0
+var theme := &""
+## Which of the theme's palettes to use.
+var look := 0
 var size := Vector2i.ZERO
+## Areas to play in. Some are open to the sky, but all follow the same rules.
 var rooms: Array[Rect2i] = []
+## What each room is, such as a kitchen. The theme decides the kinds.
+var kinds: Array[StringName] = []
+## The building each room is part of, or OUTSIDE for one open to the sky.
+var building_of: Array[int] = []
+## Each: {kind, rect}. The rect covers all of its rooms.
+var buildings: Array[Dictionary] = []
 ## Doors to pass between the start room and each room.
 var depths: Array[int] = []
 var start_room := 0
@@ -31,7 +40,13 @@ var doorways: Array[Dictionary] = []
 var windows: Array[Dictionary] = []
 ## Things to buy. Each: {kind, item, cell, wall_dir, room}. See Shop.
 var stations: Array[Dictionary] = []
-var props: Array[Vector2i] = []
+## Things in the way. Each: {kind, cells}, with one or two cells in a row.
+var props: Array[Dictionary] = []
+## The open side of the map, and what grows on each side, in the order of DIRS.
+var front := Vector2i.ZERO
+var fields: Array[StringName] = []
+## How many drafts it took. For tests; not part of the map.
+var attempts := 0
 var _room_by_cell: Dictionary[Vector2i, int] = {}
 
 
@@ -53,6 +68,26 @@ static func edge_center(edge: Vector3i) -> Vector3:
 	return Vector3((edge.x + 0.5) * CELL, 0.0, (edge.y + 1) * CELL)
 
 
+## The cells either side of an edge.
+static func edge_cells(edge: Vector3i) -> Array[Vector2i]:
+	var a := Vector2i(edge.x, edge.y)
+	return [a, a + (Vector2i.RIGHT if edge.z == 0 else Vector2i.DOWN)]
+
+
+## Moves the rooms so there is a margin all round, then indexes them.
+func frame(margin: int) -> void:
+	var bounds := rooms[0]
+	for room in rooms:
+		bounds = bounds.merge(room)
+	var shift := Vector2i.ONE * margin - bounds.position
+	for i in rooms.size():
+		rooms[i].position += shift
+	for building in buildings:
+		building.rect.position += shift
+	size = bounds.size + Vector2i.ONE * margin * 2
+	index_rooms()
+
+
 func index_rooms() -> void:
 	_room_by_cell.clear()
 	for i in rooms.size():
@@ -69,6 +104,17 @@ func room_at(cell: Vector2i) -> int:
 	return _room_by_cell.get(cell, OUTSIDE)
 
 
+## The building over this cell, or OUTSIDE when it is under the open sky.
+func building_at(cell: Vector2i) -> int:
+	var room := room_at(cell)
+	return OUTSIDE if room == OUTSIDE else building_of[room]
+
+
+## True when there is open sky on both sides, so a fence stands here, not a wall.
+func is_fence(edge: Vector3i) -> bool:
+	return edge_cells(edge).all(func(cell: Vector2i) -> bool: return building_at(cell) == OUTSIDE)
+
+
 func in_bounds(cell: Vector2i) -> bool:
 	return Rect2i(Vector2i.ZERO, size).has_point(cell)
 
@@ -80,8 +126,9 @@ func kind_between(a: Vector2i, b: Vector2i) -> int:
 ## Cells no one can stand in: props and free-standing stations.
 func blocked_cells() -> Dictionary[Vector2i, bool]:
 	var blocked: Dictionary[Vector2i, bool] = {}
-	for cell in props:
-		blocked[cell] = true
+	for prop in props:
+		for cell: Vector2i in prop.cells:
+			blocked[cell] = true
 	for station in stations:
 		if Shop.is_solid(station.kind):
 			blocked[station.cell] = true
@@ -125,5 +172,5 @@ func open_rooms(doors_open: Array) -> Dictionary[int, bool]:
 
 
 func fingerprint() -> String:
-	return var_to_str([title, theme, size, rooms, depths, start_room, spawn_cell, edges, doors,
+	return var_to_str([title, theme, look, size, rooms, kinds, building_of, buildings, front, fields, depths, start_room, spawn_cell, edges, doors,
 			doorways, windows, stations, props]).sha256_text()

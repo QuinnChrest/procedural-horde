@@ -1,30 +1,26 @@
 class_name MapBuilder
 extends Node3D
 ## Builds the 3D map from a layout and keeps it in step with the game state.
+##
+## This part is the same for every theme: what blocks the way, and what can be
+## used. A theme's look adds what it all looks like.
 
 const HEIGHT := 3.0
 const OPENING_HEIGHT := 2.1
 const SILL := 0.6
 const THICK := 0.2
+## Fences stop bodies, but anyone can see and shoot over them.
+const FENCE_HEIGHT := 1.25
 const BOARD_COLOR := Color(0.72, 0.52, 0.3)
 const DOOR_COLOR := Color(0.42, 0.27, 0.16)
 const STATION_COLOR := {
 	&"weapon": Color(0.9, 0.85, 0.6), &"box": Color(0.3, 0.12, 0.4), &"ammo": Color(0.25, 0.4, 0.2),
 	&"tough": Color(0.6, 0.12, 0.1), &"quick": Color(0.1, 0.45, 0.25), &"swift": Color(0.75, 0.5, 0.1),
 }
-## One is drawn per map, so each day has its own look.
-const THEMES: Array[Dictionary] = [
-	{wall = Color(0.62, 0.58, 0.5), floors = [Color(0.36, 0.27, 0.2), Color(0.3, 0.3, 0.3)], ground = Color(0.15, 0.2, 0.12), sky = Color(0.05, 0.07, 0.12), lamp = Color(1.0, 0.82, 0.58), fog = 0.02},
-	{wall = Color(0.45, 0.55, 0.55), floors = [Color(0.25, 0.33, 0.35), Color(0.4, 0.42, 0.4)], ground = Color(0.1, 0.16, 0.17), sky = Color(0.03, 0.1, 0.11), lamp = Color(0.75, 1.0, 0.9), fog = 0.035},
-	{wall = Color(0.55, 0.36, 0.3), floors = [Color(0.28, 0.2, 0.18), Color(0.34, 0.28, 0.25)], ground = Color(0.2, 0.13, 0.1), sky = Color(0.16, 0.06, 0.03), lamp = Color(1.0, 0.62, 0.38), fog = 0.03},
-	{wall = Color(0.66, 0.68, 0.72), floors = [Color(0.36, 0.38, 0.45), Color(0.28, 0.26, 0.32)], ground = Color(0.55, 0.58, 0.64), sky = Color(0.1, 0.12, 0.18), lamp = Color(0.9, 0.92, 1.0), fog = 0.04},
-	{wall = Color(0.5, 0.52, 0.38), floors = [Color(0.3, 0.32, 0.2), Color(0.36, 0.3, 0.22)], ground = Color(0.14, 0.17, 0.07), sky = Color(0.08, 0.1, 0.03), lamp = Color(1.0, 0.95, 0.6), fog = 0.03},
-]
-
 var ceiling := Node3D.new()
 var _state: GameState
 var _layout: MapLayout
-var _theme: Dictionary
+var _look: FarmLook
 var _boards: Array[Array] = []
 var _board_bodies: Array[CollisionShape3D] = []
 var _doors: Array[Node3D] = []
@@ -34,17 +30,16 @@ var _box_label: Label3D
 func setup(state: GameState) -> void:
 	_state = state
 	_layout = state.layout
-	_theme = THEMES[_layout.theme]
 	add_child(ceiling)
-	_build_sky()
-	_build_floors()
+	match _layout.theme:
+		&"farm":
+			_look = FarmLook.new(self, _layout)
+	var extent := Vector2(_layout.size) * MapLayout.CELL
+	Shapes.body(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.1, extent.y / 2), Layers.WORLD)
+	_look.build()
 	_build_edges()
-	for cell in _layout.props:
-		var tall := (cell.x * 7 + cell.y * 13) % 3 != 0
-		var height := HEIGHT if tall else 1.1
-		var color: Color = _theme.wall.darkened(0.3) if tall else Color(0.4, 0.3, 0.2)
-		var width := MapLayout.CELL * (0.75 if tall else 0.92)
-		Shapes.solid(self, Vector3(width, height, width), MapLayout.cell_center(cell) + Vector3.UP * height / 2, color)
+	for prop in _layout.props:
+		_build_prop(prop)
 	for i in _layout.windows.size():
 		_build_window(i)
 		_refresh_window(i)
@@ -57,71 +52,44 @@ func setup(state: GameState) -> void:
 	state.box_changed.connect(_refresh_box)
 
 
-func _build_sky() -> void:
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = _theme.sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = _theme.sky.lerp(Color(0.6, 0.65, 0.8), 0.6)
-	environment.ambient_light_energy = 0.45
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.fog_enabled = true
-	environment.fog_light_color = _theme.sky
-	environment.fog_density = _theme.fog
-	var node := WorldEnvironment.new()
-	node.environment = environment
-	add_child(node)
-	var moon := DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-50, 35, 0)
-	moon.light_energy = 0.25
-	moon.light_color = Color(0.6, 0.7, 1.0)
-	moon.shadow_enabled = true
-	add_child(moon)
-
-
-func _build_floors() -> void:
-	var extent := Vector2(_layout.size) * MapLayout.CELL
-	Shapes.box(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.14, extent.y / 2), _theme.ground)
-	Shapes.body(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.1, extent.y / 2), Layers.WORLD)
-	for i in _layout.rooms.size():
-		var room := _layout.rooms[i]
-		var room_extent := Vector2(room.size) * MapLayout.CELL
-		var middle := Vector3(room.position.x, 0, room.position.y) * MapLayout.CELL + Vector3(room_extent.x, 0, room_extent.y) / 2
-		Shapes.box(self, Vector3(room_extent.x, 0.04, room_extent.y), middle + Vector3.DOWN * 0.02, _theme.floors[i % 2])
-		Shapes.box(ceiling, Vector3(room_extent.x, 0.2, room_extent.y), middle + Vector3.UP * (HEIGHT + 0.1), _theme.wall.darkened(0.4))
-		var lamp := OmniLight3D.new()
-		lamp.position = middle + Vector3.UP * (HEIGHT - 0.4)
-		lamp.omni_range = maxf(room_extent.x, room_extent.y) * 0.75 + 1.5
-		lamp.light_energy = 1.5
-		lamp.light_color = _theme.lamp
-		lamp.shadow_enabled = true
-		lamp.distance_fade_enabled = true
-		lamp.distance_fade_begin = 28.0
-		add_child(lamp)
-		Shapes.box(ceiling, Vector3(0.7, 0.06, 0.2), middle + Vector3.UP * (HEIGHT - 0.03), Color(1, 0.95, 0.85))
-
-
 func _build_edges() -> void:
-	var corners: Dictionary[Vector2i, bool] = {}
+	var corners: Dictionary[Vector2i, Array] = {}
 	for edge in _layout.edges:
-		var along := Vector3(0, 0, 1) if edge.z == 0 else Vector3(1, 0, 0)
-		var center := MapLayout.edge_center(edge)
 		var end := Vector2i(edge.x + 1, edge.y + 1)
-		corners[end] = true
-		corners[end - (Vector2i.DOWN if edge.z == 0 else Vector2i.RIGHT)] = true
-		var bottom := 0.0 if _layout.edges[edge] == MapLayout.Edge.WALL else OPENING_HEIGHT
+		for corner: Vector2i in [end, end - (Vector2i.DOWN if edge.z == 0 else Vector2i.RIGHT)]:
+			corners.get_or_add(corner, []).append(edge)
+		var is_open := _layout.edges[edge] != MapLayout.Edge.WALL
+		if not _layout.is_fence(edge):
+			_build_wall(edge, OPENING_HEIGHT if is_open else 0.0, HEIGHT)
+		elif not is_open:
+			_build_wall(edge, 0.0, FENCE_HEIGHT)
 		if _layout.edges[edge] == MapLayout.Edge.WINDOW:
-			Shapes.box(self, _wall_size(along, SILL), center + Vector3.UP * SILL / 2, _theme.wall)
-		Shapes.solid(self, _wall_size(along, HEIGHT - bottom), center + Vector3.UP * (HEIGHT + bottom) / 2, _theme.wall)
+			_look.wall(edge, 0.0, SILL)
 	for corner in corners:
-		Shapes.solid(self, Vector3(THICK, HEIGHT, THICK),
-				Vector3(corner.x * MapLayout.CELL, HEIGHT / 2, corner.y * MapLayout.CELL), _theme.wall)
+		var height := FENCE_HEIGHT if corners[corner].all(_layout.is_fence) else HEIGHT
+		var at := Vector3(corner.x, 0, corner.y) * MapLayout.CELL
+		Shapes.body(self, Vector3(THICK, height, THICK), at + Vector3.UP * height / 2, Layers.WORLD)
+		_look.post(at, corners[corner])
 
 
-## Wall pieces stop short of the corner posts, so no two faces overlap.
-func _wall_size(along: Vector3, height: float) -> Vector3:
+func _build_wall(edge: Vector3i, bottom: float, top: float) -> void:
 	var length := MapLayout.CELL - THICK
-	return Vector3(length if along.x > 0 else THICK, height, length if along.z > 0 else THICK)
+	var size := Vector3(THICK, top - bottom, length) if edge.z == 0 else Vector3(length, top - bottom, THICK)
+	Shapes.body(self, size, MapLayout.edge_center(edge) + Vector3.UP * (top + bottom) / 2, Layers.WORLD)
+	_look.wall(edge, bottom, top)
+
+
+## Local +X runs along the prop when it is two cells long.
+func _build_prop(prop: Dictionary) -> void:
+	var first: Vector2i = prop.cells[0]
+	var last: Vector2i = prop.cells[-1]
+	var node := Node3D.new()
+	node.position = (MapLayout.cell_center(first) + MapLayout.cell_center(last)) / 2
+	if first.x == last.x and first.y != last.y:
+		node.rotation.y = PI / 2
+	add_child(node)
+	var size: Vector3 = _look.prop(node, prop.kind)
+	Shapes.body(node, size, Vector3.UP * size.y / 2, Layers.WORLD)
 
 
 ## A node on an edge whose local +Z points from cell a to cell b.
@@ -140,10 +108,12 @@ func _build_window(id: int) -> void:
 	var middle := Vector3.UP * OPENING_HEIGHT / 2
 	Shapes.body(node, full, middle, Layers.WINDOW_FRAME)
 	_board_bodies.append(Shapes.body(node, full, middle, Layers.WINDOW_BOARDS).get_child(0))
+	var is_fence := _layout.is_fence(window.edge)
+	var top := FENCE_HEIGHT + 0.25 if is_fence else OPENING_HEIGHT
 	var boards := []
 	for i in GameState.MAX_BOARDS:
-		var y := SILL + (OPENING_HEIGHT - SILL) * (i + 0.5) / GameState.MAX_BOARDS
-		var board := Shapes.box(node, Vector3(MapLayout.CELL + 0.1, 0.2, 0.05), Vector3(0, y, -0.13), BOARD_COLOR)
+		var y := SILL + (top - SILL) * (i + 0.5) / GameState.MAX_BOARDS
+		var board := Shapes.box(node, Vector3(MapLayout.CELL + 0.1, 0.13 if is_fence else 0.2, 0.05), Vector3(0, y, -0.15), BOARD_COLOR)
 		board.rotation.z = [0.07, -0.05, 0.04, -0.08, 0.03][i]
 		boards.append(board)
 	_boards.append(boards)
@@ -155,11 +125,14 @@ func _build_door(id: int) -> void:
 	var door := _layout.doors[id]
 	var node := _edge_node(door.edge, door.cells[0], door.cells[1])
 	var width := MapLayout.CELL - THICK
-	Shapes.solid(node, Vector3(width, OPENING_HEIGHT, 0.1), Vector3.UP * OPENING_HEIGHT / 2, DOOR_COLOR)
+	var height := FENCE_HEIGHT if _layout.is_fence(door.edge) else OPENING_HEIGHT
+	Shapes.solid(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, Patterns.material(&"planks", DOOR_COLOR))
 	for side: float in [-1.0, 1.0]:
-		for y: float in [0.5, 1.6]:
-			Shapes.box(node, Vector3(width, 0.18, 0.05), Vector3(0, y, 0.075 * side), DOOR_COLOR.lightened(0.2))
-		Shapes.label(node, str(door.cost), Vector3(0, 1.6, 0.12 * side)).rotation.y = 0.0 if side > 0 else PI
+		for y: float in [0.24, 0.8]:
+			Shapes.box(node, Vector3(width, 0.16, 0.05), Vector3(0, y * height, 0.075 * side), DOOR_COLOR.lightened(0.25))
+		var brace := Shapes.box(node, Vector3(width * 0.95, 0.12, 0.04), Vector3(0, height * 0.52, 0.07 * side), DOOR_COLOR.lightened(0.25))
+		brace.rotation.z = atan2(height * 0.5, width) * side
+		Shapes.label(node, str(door.cost), Vector3(0, height * 0.8, 0.13 * side)).rotation.y = 0.0 if side > 0 else PI
 	Shapes.body(node, Vector3(width, OPENING_HEIGHT, 0.4), Vector3.UP * OPENING_HEIGHT / 2, Layers.INTERACT).set_meta(&"use", [&"door", id])
 	_doors.append(node)
 

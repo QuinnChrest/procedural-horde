@@ -8,10 +8,13 @@ const MAX_PLAYERS := 4
 ## Overridden by tests, so they never touch real scores.
 var leaderboard := Leaderboard.new()
 var online := OnlineBoard.new()
+var port := PORT
 var menu: Menu
 var panel: RunPanel
 var game: GameMatch
 var _names: Dictionary[int, String] = {}
+## What the host has chosen to play, shown in the lobby.
+var _map_text := ""
 var _is_recorded := false
 var _bot := false
 var _results_shown := 0
@@ -33,15 +36,16 @@ func _ready() -> void:
 	add_child(menu)
 	panel = RunPanel.new()
 	add_child(panel)
-	menu.solo_pressed.connect(func() -> void: _start_alone(true))
-	menu.practice_pressed.connect(func() -> void: _start_alone(false))
+	menu.solo_pressed.connect(_start_alone)
+	menu.picker.changed.connect(_on_map_changed)
 	menu.host_pressed.connect(host)
 	menu.join_pressed.connect(join)
-	menu.start_pressed.connect(start_run.bind(true))
+	menu.start_pressed.connect(_start_chosen)
 	menu.leave_pressed.connect(leave)
 	menu.quit_pressed.connect(get_tree().quit)
 	panel.resume_pressed.connect(_set_paused.bind(false))
-	panel.again_pressed.connect(func() -> void: start_run(game.config.daily))
+	panel.again_pressed.connect(func() -> void: start_run(game.config.daily, game.config.seed))
+	panel.new_map_pressed.connect(func() -> void: start_run(false))
 	panel.leave_pressed.connect(leave)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -70,10 +74,10 @@ func _save_name() -> void:
 	Settings.write("player", "name", menu.player_name())
 
 
-func _start_alone(is_daily: bool) -> void:
+func _start_alone() -> void:
 	_save_name()
 	_names = {1: menu.player_name()}
-	start_run(is_daily)
+	_start_chosen()
 
 
 func host() -> void:
@@ -82,19 +86,19 @@ func host() -> void:
 	if _bot:
 		# Test games stay on this computer, which also avoids a firewall prompt.
 		peer.set_bind_ip("127.0.0.1")
-	var error := peer.create_server(PORT, MAX_PLAYERS - 1)
+	var error := peer.create_server(port, MAX_PLAYERS - 1)
 	if error != OK:
-		menu.open(leaderboard, online, "Could not host on port %d. Is another game already hosting?" % PORT)
+		menu.open(leaderboard, online, "Could not host on port %d. Is another game already hosting?" % port)
 		return
 	multiplayer.multiplayer_peer = peer
 	_names = {1: menu.player_name()}
-	_show_lobby()
+	_update_lobby()
 
 
 func join(address: String) -> void:
 	_save_name()
 	var peer := ENetMultiplayerPeer.new()
-	if address == "" or peer.create_client(address, PORT) != OK:
+	if address == "" or peer.create_client(address, port) != OK:
 		menu.open(leaderboard, online, "Enter the host's IP address.")
 		return
 	multiplayer.multiplayer_peer = peer
@@ -126,8 +130,7 @@ func _receive_hello(player_name: String, version: int) -> void:
 		_refuse.rpc_id(id, "That game has already started." if game != null else "You and the host have different versions of the game.")
 		return
 	_names[id] = player_name.strip_edges().left(Menu.MAX_NAME)
-	_sync_lobby.rpc(_names)
-	_show_lobby()
+	_update_lobby()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -137,9 +140,22 @@ func _refuse(reason: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_lobby(names: Dictionary) -> void:
+func _sync_lobby(names: Dictionary, map_text: String) -> void:
 	_names.assign(names)
+	_map_text = map_text
 	_show_lobby()
+
+
+## Host only.
+func _update_lobby() -> void:
+	_map_text = menu.picker.summary()
+	_sync_lobby.rpc(_names, _map_text)
+	_show_lobby()
+
+
+func _on_map_changed() -> void:
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server():
+		_update_lobby()
 
 
 func _show_lobby() -> void:
@@ -147,9 +163,9 @@ func _show_lobby() -> void:
 		return
 	var text := "Players (%d of %d)\n   %s\n" % [_names.size(), MAX_PLAYERS, "\n   ".join(_names.values())]
 	if multiplayer.is_server():
-		text += "\nFriends join with your IP address.\nThis PC: %s\n(UDP port %d)" % [", ".join(_local_addresses()), PORT]
+		text += "\nFriends join with your IP address.\nThis PC: %s\n(UDP port %d)" % [", ".join(_local_addresses()), port]
 	else:
-		text += "\nWaiting for the host to start"
+		text += "\nMap: %s\n\nWaiting for the host to start" % _map_text
 	menu.show_lobby(text, multiplayer.is_server())
 
 
@@ -161,15 +177,19 @@ func _local_addresses() -> Array:
 func _on_peer_disconnected(id: int) -> void:
 	if multiplayer.is_server():
 		_names.erase(id)
-		_sync_lobby.rpc(_names)
-		_show_lobby()
+		_update_lobby()
 
 
 # --- Runs ---
 
+func _start_chosen() -> void:
+	start_run(menu.picker.is_daily(), menu.picker.chosen_seed())
+
+
 ## Host only. The date is fixed here, so a run that crosses midnight still
-## counts for the map it was played on.
-func start_run(is_daily: bool, map_seed: int = randi()) -> void:
+## counts for the map it was played on. Only daily runs reach the leaderboards:
+## a custom run does not, even on the seed of the day.
+func start_run(is_daily: bool, map_seed: int = Seeds.random()) -> void:
 	var date := Daily.today()
 	_begin.rpc({seed = Daily.seed_for(date) if is_daily else map_seed, date = date, daily = is_daily, names = _names})
 
@@ -231,7 +251,7 @@ func _set_paused(paused: bool) -> void:
 	get_tree().paused = paused and is_solo
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
 	if paused:
-		panel.open_pause(is_solo)
+		panel.open_pause(game, is_solo)
 	else:
 		panel.hide()
 
@@ -250,6 +270,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Lets scripts start games without the menu:
 ##   godot --path . -- --host --players=2 --bot --board=user://test.json
 ##   godot --path . -- --join=127.0.0.1 --bot --board=user://test.json
+## Add --seed=1234 to play that map instead of the daily one. On its own, it
+## starts a solo run.
 ## Add --server=http://127.0.0.1:8080 to use a leaderboard server.
 func _dev_options() -> Dictionary:
 	var options := {}
@@ -262,17 +284,21 @@ func _dev_options() -> Dictionary:
 func _run_dev_options(options: Dictionary) -> void:
 	if options.has("name"):
 		menu.set_player_name(options.name)
+	if options.has("seed"):
+		menu.picker.choose_custom(options.seed)
 	if options.has("quit-after"):
 		_quit_after(float(options["quit-after"]))
 	if options.has("host"):
 		host()
 		while _names.size() < int(options.get("players", "2")):
 			await get_tree().process_frame
-		start_run(true)
+		_start_chosen()
 		if options.has("rematch-after"):
 			_rematch_after(float(options["rematch-after"]))
 	elif options.has("join"):
 		join(options.join)
+	elif options.has("seed"):
+		_start_alone()
 
 
 ## Prints one line that tools/test_coop.sh compares between two copies.

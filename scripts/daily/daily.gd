@@ -16,12 +16,4 @@ static func seconds_until_next() -> int:
 
 
 static func seed_for(date: String, version: int = MapGenerator.VERSION) -> int:
-	return _fnv1a("procedural-horde|%d|%s" % [version, date])
-
-
-## Written out here because the engine's own hash() may change between releases.
-static func _fnv1a(text: String) -> int:
-	var value := -3750763034362895579
-	for byte in text.to_utf8_buffer():
-		value = (value ^ byte) * 1099511628211
-	return value
+	return Seeds.from_text("procedural-horde|%d|%s" % [version, date])

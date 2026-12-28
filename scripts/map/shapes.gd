@@ -1,10 +1,12 @@
 class_name Shapes
 extends RefCounted
-## Builders for the plain-box prototype art. Meshes and materials are shared so
+## Builders for the simple-shape prototype art. Meshes and materials are shared so
 ## the renderer can batch the hundreds of identical wall pieces.
+##
+## Wherever a "look" is asked for, give a plain Color or a finished material.
 
 static var _materials: Dictionary[Color, StandardMaterial3D] = {}
-static var _meshes: Dictionary[Array, BoxMesh] = {}
+static var _meshes: Dictionary[Array, PrimitiveMesh] = {}
 
 
 static func material(color: Color) -> StandardMaterial3D:
@@ -16,12 +18,32 @@ static func material(color: Color) -> StandardMaterial3D:
 	return _materials[color]
 
 
-static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
-	var key := [size, color]
+static func box(parent: Node3D, size: Vector3, pos: Vector3, look: Variant) -> MeshInstance3D:
+	return _place(parent, BoxMesh, {size = size}, pos, look)
+
+
+## Stands upright. A top of 0 makes a cone.
+static func cylinder(parent: Node3D, radius: float, height: float, pos: Vector3, look: Variant, top := -1.0) -> MeshInstance3D:
+	return _place(parent, CylinderMesh, {bottom_radius = radius, top_radius = radius if top < 0.0 else top,
+			height = height, radial_segments = 14, rings = 1}, pos, look)
+
+
+static func ball(parent: Node3D, radius: float, pos: Vector3, look: Variant) -> MeshInstance3D:
+	return _place(parent, SphereMesh, {radius = radius, height = radius * 2, radial_segments = 12, rings = 6}, pos, look)
+
+
+## A triangle standing on its base, for the ends of roofs.
+static func gable(parent: Node3D, size: Vector3, pos: Vector3, look: Variant) -> MeshInstance3D:
+	return _place(parent, PrismMesh, {size = size}, pos, look)
+
+
+static func _place(parent: Node3D, type: Variant, shape: Dictionary, pos: Vector3, look: Variant) -> MeshInstance3D:
+	var key := [type, shape, look]
 	if not _meshes.has(key):
-		var mesh := BoxMesh.new()
-		mesh.size = size
-		mesh.material = material(color)
+		var mesh: PrimitiveMesh = type.new()
+		for property: String in shape:
+			mesh.set(property, shape[property])
+		mesh.material = material(look) if look is Color else look
 		_meshes[key] = mesh
 	var instance := MeshInstance3D.new()
 	instance.mesh = _meshes[key]
@@ -44,8 +66,8 @@ static func body(parent: Node3D, size: Vector3, pos: Vector3, layer: int) -> Sta
 	return result
 
 
-static func solid(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> StaticBody3D:
-	box(parent, size, pos, color)
+static func solid(parent: Node3D, size: Vector3, pos: Vector3, look: Variant) -> StaticBody3D:
+	box(parent, size, pos, look)
 	return body(parent, size, pos, Layers.WORLD)
 
 

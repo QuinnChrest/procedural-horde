@@ -7,6 +7,7 @@ extends Node3D
 ## changed. A solo game is a host with no other peers, so it uses the same path.
 ##
 ## config is {seed, date, daily, names}, sent by the host when the run starts.
+## Only daily runs count for the leaderboards.
 ## Peers never work the date out for themselves: their clocks may disagree.
 
 signal finished

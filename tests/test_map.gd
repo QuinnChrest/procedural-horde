@@ -3,7 +3,7 @@ extends GutTest
 
 const SEEDS := 2000
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "1:2c85ccbbf842ede8b76f3d6a04f5e7e18d81451de97259335c8fd6c5873c3cd4"
+const GOLDEN := "2:7283bca19608b9706bed9e03e41757f4a01d16b131cecae6266a6aaf2b6c8a50"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -61,12 +61,23 @@ func _problems(layout: MapLayout) -> Array[String]:
 		return s.room == layout.start_room and Shop.station_price(s) <= PlayerState.START_POINTS)
 	if starters.is_empty():
 		problems.append("nothing affordable at the start")
+	for kind: StringName in [&"house", &"barn"]:
+		if layout.buildings.filter(func(b: Dictionary) -> bool: return b.kind == kind).size() != 1:
+			problems.append("a farm needs one %s" % kind)
+	if layout.kinds[0] != &"yard" or layout.building_of[0] != MapLayout.OUTSIDE:
+		problems.append("no yard")
+	if layout.building_of[layout.start_room] == MapLayout.OUTSIDE:
+		problems.append("starts outdoors")
+	if layout.attempts > 20:
+		problems.append("hard to generate: %d attempts" % layout.attempts)
 	if layout.stations.size() != 9:
 		problems.append("missing stations")
 	for station in layout.stations:
 		var front: Vector2i = station.cell - station.wall_dir
 		if layout.kind_between(station.cell, station.cell + station.wall_dir) != MapLayout.Edge.WALL:
 			problems.append("station not on a wall")
+		if layout.is_fence(MapLayout.edge_between(station.cell, station.cell + station.wall_dir)):
+			problems.append("station on a fence")
 		if blocked.has(front):
 			problems.append("station front blocked")
 	# With only one room open, each of its windows must still lead to the player.
@@ -105,3 +116,21 @@ func test_walls_and_props_block_straight_lines() -> void:
 	assert_false(nav.is_clear(outside, inside, 0.3))
 	assert_false(nav.can_touch(outside, inside, func(_edge: Vector3i) -> bool: return true))
 	assert_true(nav.can_touch(outside, inside, func(_edge: Vector3i) -> bool: return false))
+
+
+func test_the_look_covers_everything_the_plan_can_ask_for() -> void:
+	assert_eq(FarmLook.PALETTES.size(), MapGenerator.LOOKS)
+	var look := FarmLook.new(MapBuilder.new(), MapGenerator.generate(3))
+	var kinds := {&"lamp": 1}
+	for kind in FarmPlan.PROPS:
+		for prop: Array in FarmPlan.PROPS[kind]:
+			kinds[prop[0]] = prop[1]
+	for kind: StringName in kinds:
+		var node := Node3D.new()
+		var size: Vector3 = look.prop(node, kind)
+		assert_gt(node.get_child_count(), 0, kind)
+		# Pathfinding only knows about whole cells, so nothing may stick out.
+		assert_true(size.x <= kinds[kind] * MapLayout.CELL and size.z <= MapLayout.CELL, kind)
+		node.free()
+	look._map.ceiling.free()
+	look._map.free()

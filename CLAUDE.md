@@ -2,6 +2,7 @@
 
 A first-person, round-based zombies game in Godot 4.8 (GDScript). The map is generated once per day and is
 the same for everyone. Solo or co-op for up to four, with leaderboards for highest round and highest score.
+Other maps can be played by seed, for fun only.
 
 Read [README.md](README.md) for the layout and the map and multiplayer rules, [docs/STATUS.md](docs/STATUS.md)
 for what is tested, known gaps and what to do next, and [ASSETS.md](ASSETS.md) before adding outside work.
@@ -24,7 +25,7 @@ changing anything visible.
 
 ## Rules that are easy to break
 
-- **Maps:** map code draws random numbers only from the generator's `_rng`. Any change that alters maps must
+- **Maps:** map code draws random numbers only from the generator's `_rng` (a `MapRng`). The look of a map uses `_hash`. Any change that alters maps must
   raise `MapGenerator.VERSION` and update `GOLDEN` in `tests/test_map.gd`. That also starts new leaderboards.
 - **Rules live in `GameState`,** with no nodes or networking, so tests can drive them. Only the host calls its
   rule methods; other peers use `apply_*`. Both emit the same signals.
@@ -32,11 +33,11 @@ changing anything visible.
 - **Sound adds no network messages.** `MatchSounds` works from signals every peer already gets, and has its
   own random generator, never `state.rng`.
 - **Tests never touch the player's real files.** Point `Settings.path` and the leaderboard at test files.
-  Bots and practice runs never reach the leaderboards.
+  Bots and custom runs never reach the leaderboards.
 
 ## Decisions already made
 
-- Solo difficulty was playtested on 2026-12-28 and felt right. Don't retune it unasked.
+- Solo difficulty was playtested on 2026-12-28, on indoor maps and then on a farm, and felt right. Don't retune it unasked.
 - Sounds and music must be real recordings, not synthesized, even as placeholders.
 - Outside assets: prefer CC0, ask before downloading, and add them to ASSETS.md in the same commit.
 - The leaderboard server is built but not hosted, by choice. `server_url` stays empty until that changes.

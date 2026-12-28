@@ -158,7 +158,8 @@ func _prompt_text(target: Array) -> String:
 		&"player":
 			return "Hold E: revive %s" % state.players[id].name
 		&"door":
-			return "E: open door (%d)" % _match.layout.doors[id].cost
+			var door := _match.layout.doors[id]
+			return "E: open %s (%d)" % ["gate" if _match.layout.is_fence(door.edge) else "door", door.cost]
 		&"station":
 			var station := _match.layout.stations[id]
 			var offer := state.quote(_match.local_id(), id)

@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal resume_pressed
 signal again_pressed
+signal new_map_pressed
 signal leave_pressed
 
 var _title: Label
@@ -11,6 +12,9 @@ var _detail: Label
 var _boards: BoardsView
 var _resume: Button
 var _again: Button
+var _new_map: Button
+var _seed: Label
+var _copy: Button
 var _volume: VolumeSlider
 
 
@@ -29,6 +33,14 @@ func _ready() -> void:
 	center.add_child(column)
 	_title = _text(column, 48)
 	_detail = _text(column, 22)
+	var seed_row := HBoxContainer.new()
+	seed_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	seed_row.add_theme_constant_override(&"separation", 16)
+	column.add_child(seed_row)
+	_seed = _text(seed_row, 20)
+	_copy = Button.new()
+	_copy.pressed.connect(_copy_seed)
+	seed_row.add_child(_copy)
 	_boards = BoardsView.new()
 	column.add_child(_boards)
 	_volume = VolumeSlider.new()
@@ -36,17 +48,20 @@ func _ready() -> void:
 	column.add_child(_volume)
 	_resume = _button(column, "Resume", resume_pressed)
 	_again = _button(column, "Play again", again_pressed)
+	_new_map = _button(column, "New random map (just for fun)", new_map_pressed)
 	_button(column, "Leave", leave_pressed)
 	hide()
 
 
-func open_pause(is_solo: bool) -> void:
+func open_pause(game: GameMatch, is_solo: bool) -> void:
 	_title.text = "Paused" if is_solo else "Menu"
 	_detail.text = "" if is_solo else "The game keeps running for everyone."
+	_show_seed(game)
 	_boards.hide()
 	_volume.show()
 	_resume.show()
 	_again.hide()
+	_new_map.hide()
 	show()
 
 
@@ -54,14 +69,28 @@ func open_results(game: GameMatch, board: Leaderboard, online: OnlineBoard) -> v
 	var player := game.state.players[game.local_id()]
 	_title.text = "You reached round %d" % game.state.round_number
 	_detail.text = "Score %d     Kills %d     Headshots %d\n%s" % [player.earned, player.kills, player.headshots,
-			"%s, %s" % [game.layout.title, game.config.date] if game.config.daily else "Practice run: not on the leaderboards"]
+			"%s, %s" % [game.layout.title, game.config.date if game.config.daily else "a custom map: not on the leaderboards"]]
+	_show_seed(game)
 	_boards.visible = game.config.daily
 	if game.config.daily:
 		_boards.show_day(board, online, game.config.date)
 	_resume.hide()
 	_volume.hide()
+	_again.text = "Play again" if game.config.daily else "Play this map again"
 	_again.visible = game.is_host()
+	_new_map.visible = game.is_host()
 	show()
+
+
+func _show_seed(game: GameMatch) -> void:
+	_seed.text = "Seed %d" % game.config.seed
+	_seed.set_meta(&"seed", game.config.seed)
+	_copy.text = "Copy"
+
+
+func _copy_seed() -> void:
+	DisplayServer.clipboard_set(str(_seed.get_meta(&"seed")))
+	_copy.text = "Copied"
 
 
 func _text(parent: Control, size: int) -> Label:

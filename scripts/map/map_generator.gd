@@ -2,25 +2,28 @@ class_name MapGenerator
 extends RefCounted
 ## Turns a seed into a MapLayout. All randomness must come from _rng: the global
 ## functions (randi, Array.shuffle, pick_random) would make peers disagree.
+##
+## A theme supplies the floor plan and says what stands in each room. The walls,
+## doors, windows and stations are added here, the same way for every theme.
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 1
+const VERSION := 2
 
+## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
+const THEMES: Array[StringName] = [&"farm"]
+## Palettes to choose from in every theme: see FarmLook.PALETTES.
+const LOOKS := 4
 const YARD := 5
-const MIN_ROOM := 5
-const MAX_ROOM_AREA := 54
 const MIN_ROOMS := 7
 const MAX_ROOMS := 10
 const EXTRA_DOOR_CHANCE := 0.45
 const FREE_DOORWAY_CHANCE := 0.15
 const MAX_ATTEMPTS := 60
 
-const ADJECTIVES := ["Drowned", "Hollow", "Rusted", "Quiet", "Burnt", "Crooked", "Frostbitten", "Forgotten", "Sunken", "Splintered", "Weeping", "Pale"]
-const PLACES := ["Cannery", "Sanatorium", "Foundry", "Observatory", "Rail Depot", "Boathouse", "Distillery", "Archive", "Sawmill", "Schoolhouse", "Waterworks", "Theatre"]
-
-var _rng := RandomNumberGenerator.new()
+var _rng := MapRng.new()
 var _layout: MapLayout
+var _plan: FarmPlan
 
 
 static func generate(map_seed: int) -> MapLayout:
@@ -32,6 +35,7 @@ func _run(map_seed: int) -> MapLayout:
 	for attempt in MAX_ATTEMPTS:
 		_layout = MapLayout.new()
 		_layout.map_seed = map_seed
+		_layout.attempts = attempt + 1
 		if _try():
 			return _layout
 	push_error("No valid map for seed %d" % map_seed)
@@ -40,68 +44,22 @@ func _run(map_seed: int) -> MapLayout:
 
 ## A few random layouts cannot fit everything; those return false and are redrawn.
 func _try() -> bool:
-	_layout.title = "The %s %s" % [_pick(ADJECTIVES), _pick(PLACES)]
-	_layout.theme = _rng.randi_range(0, MapBuilder.THEMES.size() - 1)
-	var extent := Vector2i(_rng.randi_range(22, 28), _rng.randi_range(17, 23))
-	_layout.size = extent + Vector2i(YARD, YARD) * 2
-	_split(Rect2i(Vector2i(YARD, YARD), extent))
-	_layout.index_rooms()
-	if not _drop_rooms():
+	_layout.theme = _rng.pick(THEMES)
+	_layout.look = _rng.randi_range(0, LOOKS - 1)
+	match _layout.theme:
+		&"farm":
+			_plan = FarmPlan.new(_layout, _rng)
+	_plan.draw()
+	if _layout.rooms.size() < MIN_ROOMS or _layout.rooms.size() > MAX_ROOMS:
+		return false
+	_layout.frame(YARD)
+	if not _is_one_place():
 		return false
 	_add_walls()
 	return _choose_start() and _connect_rooms() and _add_windows() and _add_stations() and _add_props()
 
 
-func _pick(options: Array) -> Variant:
-	return options[_rng.randi_range(0, options.size() - 1)]
-
-
-func _shuffle(items: Array) -> void:
-	for i in range(items.size() - 1, 0, -1):
-		var j := _rng.randi_range(0, i)
-		var swap: Variant = items[i]
-		items[i] = items[j]
-		items[j] = swap
-
-
-func _split(rect: Rect2i) -> void:
-	var can_x := rect.size.x >= MIN_ROOM * 2
-	var can_y := rect.size.y >= MIN_ROOM * 2
-	if rect.get_area() <= MAX_ROOM_AREA or not (can_x or can_y):
-		_layout.rooms.append(rect)
-		return
-	var split_x := can_x
-	if can_x and can_y:
-		split_x = _rng.randf() < float(rect.size.x) / (rect.size.x + rect.size.y)
-	var first := rect
-	var second := rect
-	var axis := 0 if split_x else 1
-	var cut := _rng.randi_range(MIN_ROOM, rect.size[axis] - MIN_ROOM)
-	first.size[axis] = cut
-	second.position[axis] += cut
-	second.size[axis] -= cut
-	_split(first)
-	_split(second)
-
-
-## Removes rooms to leave courtyards and a ragged outline, keeping one building.
-func _drop_rooms() -> bool:
-	var target := _rng.randi_range(MIN_ROOMS, MAX_ROOMS)
-	var order: Array = _layout.rooms.duplicate()
-	_shuffle(order)
-	for room: Rect2i in order:
-		if _layout.rooms.size() <= target:
-			break
-		var index := _layout.rooms.find(room)
-		_layout.rooms.remove_at(index)
-		_layout.index_rooms()
-		if not _is_one_building():
-			_layout.rooms.insert(index, room)
-			_layout.index_rooms()
-	return _layout.rooms.size() >= MIN_ROOMS and _layout.rooms.size() <= MAX_ROOMS
-
-
-func _is_one_building() -> bool:
+func _is_one_place() -> bool:
 	var links := _links()
 	var seen := {0: true}
 	var queue := [0]
@@ -155,11 +113,11 @@ func _add_walls() -> void:
 func _choose_start() -> bool:
 	var options := []
 	for i in _layout.rooms.size():
-		if _window_spots(i).size() >= 2:
+		if _layout.kinds[i] in _plan.start_kinds() and _window_spots(i).size() >= 2:
 			options.append(i)
 	if options.is_empty():
 		return false
-	_layout.start_room = _pick(options)
+	_layout.start_room = _rng.pick(options)
 	var room := _layout.rooms[_layout.start_room]
 	_layout.spawn_cell = room.position + room.size / 2
 	return true
@@ -170,7 +128,7 @@ func _choose_start() -> bool:
 func _connect_rooms() -> bool:
 	var links := _links()
 	var pairs: Array = links.keys()
-	_shuffle(pairs)
+	_rng.shuffle(pairs)
 	_layout.depths.resize(_layout.rooms.size())
 	_layout.depths.fill(-1)
 	_layout.depths[_layout.start_room] = 0
@@ -185,15 +143,15 @@ func _connect_rooms() -> bool:
 			if _layout.depths[other] == -1:
 				_layout.depths[other] = _layout.depths[room] + 1
 				frontier.append(other)
-				var is_free := room != _layout.start_room and _rng.randf() < FREE_DOORWAY_CHANCE
-				_add_door(pair, _pick(links[pair]), is_free)
+				var is_free := room != _layout.start_room and _rng.chance(FREE_DOORWAY_CHANCE)
+				_add_door(pair, _rng.pick(links[pair]), is_free)
 			elif not extras.has(pair) and not _is_joined(pair):
 				extras.append(pair)
 	if extras.is_empty():
 		return false
 	for i in extras.size():
-		if i == 0 or _rng.randf() < EXTRA_DOOR_CHANCE:
-			_add_door(extras[i], _pick(links[extras[i]]), false)
+		if i == 0 or _rng.chance(EXTRA_DOOR_CHANCE):
+			_add_door(extras[i], _rng.pick(links[extras[i]]), false)
 	return true
 
 
@@ -248,7 +206,7 @@ func _add_windows() -> bool:
 		var is_start := i == _layout.start_room
 		var wanted := _rng.randi_range(2, 3) if is_start else _rng.randi_range(1, 2)
 		var spots := _window_spots(i)
-		_shuffle(spots)
+		_rng.shuffle(spots)
 		var placed: Array[Vector2i] = []
 		for spot: Array in spots:
 			if placed.size() == wanted:
@@ -273,13 +231,13 @@ func _add_windows() -> bool:
 func _add_stations() -> bool:
 	var by_depth := []
 	var order := range(_layout.rooms.size())
-	_shuffle(order)
+	_rng.shuffle(order)
 	for depth in range(1, _layout.rooms.size()):
 		for room: int in order:
 			if _layout.depths[room] == depth:
 				by_depth.append(room)
 	var middle := [[&"ammo", &""], [&"weapon", &"smg"], [&"box", &""], [&"perk", &"tough"], [&"perk", &"quick"], [&"perk", &"swift"]]
-	_shuffle(middle)
+	_rng.shuffle(middle)
 	var goods := [[&"weapon", &"shotgun"]] + middle + [[&"weapon", &"rifle"]]
 	if not _place_station(_layout.start_room, &"weapon", &"carbine"):
 		return false
@@ -296,9 +254,10 @@ func _place_station(room: int, kind: StringName, item: StringName) -> bool:
 	for dir in MapLayout.DIRS:
 		for cell in _side_cells(_layout.rooms[room], dir):
 			if _layout.kind_between(cell, cell + dir) == MapLayout.Edge.WALL and cell != _layout.spawn_cell \
+					and not _layout.is_fence(MapLayout.edge_between(cell, cell + dir)) \
 					and not _is_near_opening(cell) and not _is_near_station(cell):
 				spots.append([cell, dir])
-	_shuffle(spots)
+	_rng.shuffle(spots)
 	for spot: Array in spots:
 		_layout.stations.append({kind = kind, item = item, cell = spot[0], wall_dir = spot[1], room = room})
 		if _everything_reachable():
@@ -320,18 +279,30 @@ func _everything_reachable() -> bool:
 	return _layout.walkable(true, blocked).size() == _layout.indoor_cells().size() - blocked.size()
 
 
-## Pillars and crates, each with clear floor on every side so they can be circled.
+## Furniture, each piece with clear floor on every side so it can be circled.
 func _add_props() -> bool:
-	for room in _layout.rooms:
-		for i in _rng.randi_range(0, room.get_area() / 16):
+	for i in _layout.rooms.size():
+		var room := _layout.rooms[i]
+		var kind := _layout.kinds[i]
+		var middle := _plan.centrepiece(kind)
+		if middle != &"" and not _place_prop(middle, [room.position + room.size / 2], room):
+			return false
+		for n in _rng.randi_range(1, maxi(2, room.get_area() / 16)):
 			var cells: Array[Vector2i] = [Vector2i(
 					_rng.randi_range(room.position.x + 1, room.end.x - 2),
 					_rng.randi_range(room.position.y + 1, room.end.y - 2))]
-			if _rng.randf() < 0.4:
-				cells.append(cells[0] + _pick([Vector2i.RIGHT, Vector2i.DOWN]))
-			if _has_clear_floor(cells, room):
-				_layout.props.append_array(cells)
+			var prop: Array = _rng.pick(_plan.props_for(kind))
+			if prop[1] == 2:
+				cells.append(cells[0] + _rng.pick([Vector2i.RIGHT, Vector2i.DOWN]))
+			_place_prop(prop[0], cells, room)
 	return _everything_reachable()
+
+
+func _place_prop(kind: StringName, cells: Array[Vector2i], room: Rect2i) -> bool:
+	if not _has_clear_floor(cells, room):
+		return false
+	_layout.props.append({kind = kind, cells = cells})
+	return true
 
 
 func _has_clear_floor(cells: Array[Vector2i], room: Rect2i) -> bool:

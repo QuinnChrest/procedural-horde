@@ -1,7 +1,7 @@
 # Procedural Horde
 
 First-person, round-based zombie survival on a map that changes every day. Everyone gets the same map
-on the same day, alone or with up to three friends. Two leaderboards: highest round and highest score, shared online through a small server.
+on the same day, alone or with up to three friends. Any other map can be played just for fun, by seed. Two leaderboards: highest round and highest score, shared online through a small server.
 Built with Godot 4.8.
 
 - **Play:** open the folder in Godot and press F5.
@@ -16,9 +16,10 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 
 | Path | Role |
 |---|---|
-| `scripts/daily/` | Date to seed, the local leaderboards, and `online_board.gd` for the shared ones |
+| `scripts/daily/` | Date or typed text to seed, the local leaderboards, and `online_board.gd` for the shared ones |
 | `server/` | The leaderboard server (Node and SQLite) |
 | `scripts/map/` | Seed to `MapLayout` (pure data), then to 3D nodes and zombie pathfinding |
+| `scripts/map/themes/` | One floor plan and one look per map theme |
 | `scripts/rules/game_state.gd` | Rounds, points, buying, reviving, and the difficulty curve; no nodes or networking |
 | `scripts/rules/shop.gd` | Weapon, perk and price tables |
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
@@ -36,7 +37,30 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 - Any change that alters maps must raise `MapGenerator.VERSION`. The golden test fails as a reminder.
 - Only the map is fixed. Spawns and the Lucky Coffin are random on every attempt.
 - Online, each player sends only their own run. Unsent runs are kept and retried.
-- Practice runs and bots never reach the leaderboards.
+- Custom runs and bots never reach the leaderboards.
+
+## Custom maps and seeds
+
+Every map comes from a seed, a number up to 4294967295. The menu shows today's; the pause and results screens
+show the one being played. To play another, choose "Custom map" in the menu or the co-op lobby and enter a
+seed. Leave it empty for a random map. Words work too, and always give the same map.
+
+- Custom runs never count for the leaderboards, even on today's seed. Only "Today's map" does.
+- A seed gives the same map only while `MapGenerator.VERSION` stays the same.
+
+## Map themes
+
+The only theme so far is the farm: a fenced yard, with a farmhouse, a barn and a stable or coop around it.
+Open areas are rooms without a building, so the rules, doors, windows and pathfinding treat them the same.
+
+To add a theme:
+
+1. Write a plan like `farm_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
+2. Write a look like `farm_look.gd`: sky, walls, props and scenery. Only props may block the way, and must fit their cells.
+3. Add its name to `MapGenerator.THEMES`, and a case where the plan and the look are made (`map_generator.gd`, `map_builder.gd`).
+   Both variables are typed for the farm, so give the plans and the looks a shared base class first. The checks in
+   `test_map.gd` that expect a yard, house and barn should then apply to farms only.
+4. Raise `MapGenerator.VERSION` and update `GOLDEN`. Each seed then picks one of the themes.
 
 ## Multiplayer rules
 

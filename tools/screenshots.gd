@@ -14,14 +14,22 @@ func _ready() -> void:
 	_main = Main.new()
 	_main.leaderboard = Leaderboard.new(BOARD)
 	_main._bot = true
+	_main.port = 47195
 	add_child(_main)
 	_main.menu.set_player_name("Tester")
 	await _shoot("1_menu")
-	_main._start_alone(true)
+	_main.menu.picker.choose_custom("barn dance")
+	_main.host()
+	await _shoot("1_lobby")
+	_main.leave()
+	_main.menu.picker._daily.button_pressed = true
+	_main._start_alone()
 	var game := _main.game
 	var player := game.local_player()
 	player.bot = null
-	var window := game.layout.windows[0]
+	var window_id := range(game.layout.windows.size()).filter(func(i: int) -> bool:
+		return game.layout.windows[i].room == game.layout.start_room)[0] as int
+	var window := game.layout.windows[window_id]
 	_stand(player, window.inside - (window.outside - window.inside) * 2, MapLayout.edge_center(window.edge) + Vector3.UP * 1.3)
 	await _shoot("2_start_room")
 	_main._set_paused(true)
@@ -30,10 +38,10 @@ func _ready() -> void:
 	game.state.time_left = 0.01
 	await get_tree().create_timer(0.2).timeout
 	game._to_spawn = 0
-	game.state.windows[0] = 2
-	game.state.window_changed.emit(0)
+	game.state.windows[window_id] = 2
+	game.state.window_changed.emit(window_id)
 	for i in 3:
-		game.spawn_zombie(0)
+		game.spawn_zombie(window_id)
 	await get_tree().create_timer(2.2).timeout
 	await _shoot("3_window_attack")
 	for id in game.zombies.keys():
@@ -50,12 +58,25 @@ func _ready() -> void:
 		if station.kind == &"box" or station.item == &"smg":
 			_stand(player, station.cell - station.wall_dir, MapLayout.cell_center(station.cell) + Vector3.UP * 1.3)
 			await _shoot("5_%s" % station.kind)
-	game.builder.ceiling.visible = false
+	var yard := game.layout.rooms[0]
+	var ahead := Vector3(game.layout.front.x, 0, game.layout.front.y)
+	var yard_middle := Vector3(yard.get_center().x + 0.5, 0, yard.get_center().y + 0.5) * MapLayout.CELL
+	for facing: float in [1.0, -1.0]:
+		# From the first clear floor, working inwards from the edge of the yard.
+		var at := yard_middle + ahead * facing * 5.0
+		while game.layout.blocked_cells().has(MapLayout.world_to_cell(at)):
+			at += Vector3(ahead.z, 0, ahead.x) * MapLayout.CELL
+		player.teleport(at)
+		player.command.look_along(-ahead * facing + Vector3.UP * 0.05)
+		await _shoot("6_yard" if facing > 0 else "6_fields")
 	var overhead := Camera3D.new()
 	add_child(overhead)
 	var middle := Vector3(game.layout.size.x, 0, game.layout.size.y) * MapLayout.CELL / 2
-	overhead.look_at_from_position(middle + Vector3(0, 44, 10), middle)
+	overhead.look_at_from_position(middle + ahead * 34 + Vector3.UP * 26, middle)
 	overhead.make_current()
+	await _shoot("6_farm")
+	game.builder.ceiling.visible = false
+	overhead.look_at_from_position(middle + Vector3(0, 44, 10), middle)
 	for i in game.layout.windows.size():
 		game.spawn_zombie(i)
 	await _shoot("6_overhead")
