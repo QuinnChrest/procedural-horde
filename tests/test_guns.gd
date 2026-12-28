@@ -86,10 +86,43 @@ func test_range_never_starts_a_round_or_saves_anything() -> void:
 	main.game.state.tick(1000.0)
 	await wait_physics_frames(30)
 	assert_eq(main.game.state.round_number, 0)
-	assert_eq(main.game.zombies.size(), 0)
+	assert_eq(main.game.zombies.size(), 0, "those on show are only models")
 	assert_eq(main.game.state.players[1].hp, 100.0)
 	main.leave()
 	assert_eq(main.leaderboard.top(Leaderboard.Board.ROUND, Daily.today()).size(), 0)
+
+
+## A point and its reflection must line up from where you stand.
+func test_the_mirror_reflects_what_is_in_front_of_it() -> void:
+	main.start_range()
+	await wait_process_frames(2)
+	var mirror := (main.game.builder as GunRange).mirror
+	var into := mirror.global_transform
+	for eye: Vector3 in [Vector3(0.3, 0.4, 2.0), Vector3(-2.5, 0.2, 1.0)]:
+		mirror.look_from(into * eye)
+		for thing: Vector3 in [Vector3(1.0, -0.8, 1.5), Vector3(-0.6, 0.5, 6.0)]:
+			# Where the line from the eye to the thing's image behind the glass goes through it.
+			var image := thing * Vector3(1, 1, -1)
+			var spot := eye.lerp(image, eye.z / (eye.z - image.z))
+			# Not unproject_position, which ignores that the view is off-centre.
+			var local := mirror.camera.global_transform.affine_inverse() * (into * thing)
+			var clip := mirror.camera.get_camera_projection() * Vector4(local.x, local.y, local.z, 1.0)
+			var seen := Vector2(clip.x, -clip.y) / clip.w / 2.0 + Vector2.ONE * 0.5
+			var expected := Vector2(0.5 - spot.x / mirror.size.x, 0.5 - spot.y / mirror.size.y)
+			assert_almost_eq(seen, expected, Vector2.ONE * 0.002)
+
+
+func test_only_the_mirror_shows_your_body() -> void:
+	main.start_range()
+	await wait_process_frames(2)
+	var player := main.game.local_player()
+	var mirror := (main.game.builder as GunRange).mirror
+	assert_eq(player._reflected_gun.id, player._gun.id)
+	for piece: VisualInstance3D in player._reflection.find_children("*", "VisualInstance3D", true, false):
+		assert_eq(piece.layers & player.camera.cull_mask, 0)
+		assert_ne(piece.layers & mirror.camera.cull_mask, 0)
+	for piece: VisualInstance3D in player._gun.find_children("*", "VisualInstance3D", true, false) + player._arms.find_children("*", "VisualInstance3D", true, false):
+		assert_eq(piece.layers & mirror.camera.cull_mask, 0)
 
 
 func test_every_gun_can_be_picked_up_fired_and_reloaded() -> void:

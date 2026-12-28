@@ -8,8 +8,9 @@ Built with Godot 4.8.
 - **Test:** `bash tools/run_tests.sh` runs every test file in parallel. Needs Node for the leaderboard server.
 - **Test co-op:** `bash tools/test_coop.sh` runs two real copies playing together, both controlled by bots, with a leaderboard server.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
-- **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds or zombies.
+- **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, and one of each walk, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`.
+- **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `game` or `range` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
@@ -26,9 +27,9 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 | `scripts/rules/shop.gd` | Weapon, perk and price tables |
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
 | `scripts/game/main.gd` | Menu, lobby, connection, and saving results |
-| `scripts/actors/` | Player and zombie bodies |
+| `scripts/actors/` | Players and zombies. `outfits.gd` has the shapes of bodies and clothes, `figure.gd` how they stand and walk, `arms.gd` how arms reach and hold guns |
 | `scripts/weapons/` | The gun models: `gun_designs.gd` has their shapes and handling, `gun_finish.gd` their materials |
-| `scripts/dev/gun_range.gd` | The gun range, a hand-made place outside the map generator |
+| `scripts/dev/gun_range.gd` | The gun range, a hand-made place outside the map generator. `mirror.gd` is its mirror |
 | `scripts/audio/match_sounds.gd` | Turns events in a run into sound, on each peer |
 | `sounds/` | The sound files |
 | `tools/sounds/` | How the sound files were made from the original recordings |
@@ -81,8 +82,25 @@ held, how hard it kicks and which parts move. None of that changes how a gun pla
 other numbers are in `shop.gd`. The same model appears in your hands, in a teammate's, on walls and over the
 Lucky Coffin.
 
-To add a gun: a row in `Shop.WEAPONS`, a row in `HANDLING`, a function that draws it, and a `shot_` sound. The
+To add a gun: a row in `Shop.WEAPONS`, a row in `HANDLING` (which also says where both hands go), a function that draws it, and a `shot_` sound. The
 gun range and the tests pick it up from there. The range button is left out of exported release builds.
+
+## Characters
+
+Zombies and players are low-poly figures drawn in code, with flat facets and separate stiff pieces that bend at
+the joints. Clothes are real shapes, not just colours. Each zombie's outfit comes from its id, so every peer sees
+the same one, and each player has their own jacket and cap colour, on teammates and on your own sleeves.
+
+- To add a zombie outfit, add a row to `Outfits.ZOMBIES`.
+- Zombies walk in one of four ways: `Figure.GAITS` has a steady walker (two in five), a shambler, one that drags a
+  leg and one that staggers. The zombie's id picks, and it changes nothing about speed or damage.
+- Walking follows how far a figure really moves, so it needs no network messages. A zombie's swing is sent along
+  with its position, and lands at `Zombie.WINDUP`, when the host deals the damage.
+- Hands are shaped so the forearm comes from where a real one would, and the tests fail if any wrist bends further
+  than about 45 degrees forwards or back, or 40 sideways, on any gun, while firing
+  or at any point in a reload.
+- A zombie's head must stay above `Zombie.HEAD_HEIGHT` and inside its capsule in every pose, or shots at it
+  would miss or not count as headshots. `test_figures.gd` checks this, and that hands stay on every gun.
 
 ## Sounds
 

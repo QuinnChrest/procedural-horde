@@ -26,6 +26,8 @@ var _flash: Node3D
 static func create(gun: StringName, in_hand := false) -> GunModel:
 	var model := GunModel.new()
 	model._build(gun, in_hand)
+	# Moves its parts before anyone puts their hands on them.
+	model.process_priority = -1
 	return model
 
 
@@ -62,6 +64,7 @@ func _build(gun: StringName, in_hand: bool) -> void:
 			piece.set_surface_override_material(i, GunFinish.material(piece.mesh.surface_get_name(i), in_hand))
 		if in_hand:
 			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			piece.layers = Layers.OWN_VIEW
 		_pivots[part] = _parts_of[gun][part].pivot
 		piece.position = _pivots[part]
 		add_child(piece)
@@ -79,7 +82,9 @@ func _process(delta: float) -> void:
 	if handling.has("spin"):
 		# Catches up with a turn owed since the last shot.
 		_pose(poses, handling.spin, smoothstep(0.0, 0.12, _since_shot) - 1.0)
-	_pose(poses, handling.reload, _pulled_out())
+	# Comes straight out, and only then tips over with the hand.
+	var out := _pulled_out()
+	_pose(poses, handling.reload, out, out * out)
 	for part: StringName in poses:
 		parts[part].position = _pivots[part] + poses[part].move
 		parts[part].rotation = poses[part].turn
@@ -88,10 +93,10 @@ func _process(delta: float) -> void:
 	_since_shot += delta
 
 
-static func _pose(poses: Dictionary, motion: Dictionary, amount: float) -> void:
+static func _pose(poses: Dictionary, motion: Dictionary, amount: float, turned := -1.0) -> void:
 	var pose: Dictionary = poses.get_or_add(motion.part, {move = Vector3.ZERO, turn = Vector3.ZERO})
 	pose.move += motion.get("move", Vector3.ZERO) * amount
-	pose.turn += motion.get("turn", Vector3.ZERO) * amount
+	pose.turn += motion.get("turn", Vector3.ZERO) * (amount if turned < 0.0 else turned)
 
 
 ## How far through its stroke the action is: 0 at rest, 1 fully back.
@@ -105,13 +110,38 @@ func _pulled_out() -> float:
 	if reloading < 0.0:
 		return 0.0
 	if handling.reload.times > 1:
-		return 1.0 - smoothstep(0.1, 0.75, fposmod(reloading * handling.reload.times, 1.0))
+		# In with one, then back for the next.
+		var turn := fposmod(reloading * handling.reload.times, 1.0)
+		return 1.0 - smoothstep(0.05, 0.6, turn) + smoothstep(0.7, 1.0, turn)
 	return smoothstep(0.1, 0.35, reloading) - smoothstep(0.55, 0.85, reloading)
 
 
 ## Tells how far to tilt the gun over during a reload, from 0 to 1.
 func tilt_amount() -> float:
 	return 0.0 if reloading < 0.0 else smoothstep(0.0, 0.15, reloading) - smoothstep(0.85, 1.0, reloading)
+
+
+# --- Where hands go ---
+
+## Places a hand, in this node's space. Up is towards the thumb and -Z is where the
+## fingers cross. hand is grip, support or fetch, as in GunDesigns.HANDLING.
+func hand_place(hand: StringName) -> Transform3D:
+	var spot: Dictionary = handling[hand]
+	var turn := Basis(Vector3.RIGHT, -spot.get("slant", 0.0)) * Basis(Vector3.UP, spot.get("yaw", 0.0))
+	var place := Transform3D(turn, spot.at)
+	var part: StringName = handling.reload.part if hand == &"fetch" else spot.get("part", &"")
+	if part == &"":
+		return place
+	var moved: Transform3D = parts[part].transform * Transform3D(Basis.IDENTITY, -_pivots[part]) * place
+	if hand == &"grip":
+		# Fingers push a lever round while the wrist tips slightly the other way.
+		moved.basis = turn.slerp(moved.basis, -0.2)
+	return moved
+
+
+## How far the left hand has let go to fetch ammunition, from 0 to 1.
+func fetching() -> float:
+	return 0.0 if reloading < 0.0 else smoothstep(0.0, 0.1, reloading) - smoothstep(0.88, 1.0, reloading)
 
 
 # --- Muzzle flash ---
@@ -131,6 +161,8 @@ func _add_flash(in_hand: bool) -> void:
 		quad.material_override = _flash_look(in_hand)
 		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		quad.rotation = turn
+		if in_hand:
+			quad.layers = Layers.OWN_VIEW
 		if turn != Vector3.ZERO:
 			quad.position.z = -size * 0.25
 		_flash.add_child(quad)

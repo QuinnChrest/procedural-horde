@@ -154,9 +154,11 @@ func test_aiming_at_any_visible_part_of_the_head_is_a_headshot() -> void:
 	var player := game.local_player()
 	zombie.place(player.global_position + Vector3(0, 0, -1.9))
 	await wait_physics_frames(3)
-	var head: MeshInstance3D = zombie._body.get_child(1)
-	for offset: float in [-0.12, 0.0, 0.05, 0.1]:
-		player.command.look_along(head.global_position + Vector3.UP * offset - player.eye_position())
+	zombie.set_process(false)
+	var head := zombie._body.head
+	var middle := head.global_transform * head.mesh.get_aabb().get_center()
+	for offset: float in [-0.1, 0.0, 0.05, 0.1]:
+		player.command.look_along(middle + Vector3.UP * offset - player.eye_position())
 		var hits := []
 		game._trace(player, -player.command.aim_basis().z, 10.0, hits)
 		assert_eq(hits, [[zombie.zombie_id, true]], "offset %.2f" % offset)

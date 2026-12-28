@@ -66,11 +66,14 @@ func setup(new_config: Dictionary) -> void:
 
 func _ready() -> void:
 	Controls.register()
+	Outfits.prepare()
 	builder = GunRange.new() if is_practice() else MapBuilder.new()
 	add_child(builder)
 	builder.setup(state)
 	for id in state.players:
 		_add_player(id)
+	if is_practice():
+		local_player().show_in_mirrors()
 	state.door_opened.connect(nav.open_door)
 	state.player_left.connect(_remove_player)
 	state.round_changed.connect(_on_round_changed)
@@ -471,7 +474,7 @@ func _send_snapshot() -> void:
 	var horde := PackedFloat32Array()
 	for id in zombies:
 		var zombie := zombies[id]
-		horde.append_array([id, zombie.global_position.x, zombie.global_position.z, zombie.rotation.y])
+		horde.append_array([id, zombie.global_position.x, zombie.global_position.z, zombie.rotation.y, zombie.swing])
 	for peer in _ready_peers:
 		if peer != 1:
 			_receive_snapshot.rpc_id(peer, bodies, horde)
@@ -482,10 +485,10 @@ func _receive_snapshot(bodies: Array, horde: PackedFloat32Array) -> void:
 	for body: Array in bodies:
 		if players.has(body[0]):
 			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4])
-	for i in range(0, horde.size(), 4):
+	for i in range(0, horde.size(), 5):
 		var zombie: Zombie = zombies.get(int(horde[i]))
 		if zombie != null:
-			zombie.set_remote(Vector3(horde[i + 1], 0, horde[i + 2]), horde[i + 3])
+			zombie.set_remote(Vector3(horde[i + 1], 0, horde[i + 2]), horde[i + 3], horde[i + 4])
 
 
 @rpc("authority", "call_local", "reliable")
@@ -513,6 +516,9 @@ func _kill_zombie(id: int) -> void:
 	body.reset_physics_interpolation()
 	var tween := body.create_tween()
 	tween.tween_property(body, ^"rotation:x", 1.5, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	# Rests on its back instead of halfway into the floor.
+	tween.parallel().tween_property(body, ^"position:y", 0.12, 0.35)
+	tween.parallel().tween_method(body.go_limp, 0.0, 1.0, 0.45)
 	tween.tween_interval(1.2)
 	tween.tween_property(body, ^"position:y", -0.6, 0.5)
 	tween.tween_callback(body.queue_free)

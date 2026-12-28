@@ -17,7 +17,11 @@ const SNAP_DISTANCE := 1.5
 const HISTORY := 120
 ## Turns your own gun slightly inwards, towards the crosshair.
 const TOE_IN := 0.05
-const TEAMMATE_HOLD := Vector3(0.2, 1.25, -0.28)
+## Your own shoulders and elbows, as seen from the camera. Left first.
+const SHOULDERS: Array[Vector3] = [Vector3(-0.12, -0.33, -0.08), Vector3(0.17, -0.42, 0.14)]
+const ELBOWS: Array[Vector3] = [Vector3(-0.8, -1, 0), Vector3(0.5, -1, 0.2)]
+## Half the depth of a body, which lies on the ground when downed.
+const LYING_HEIGHT := 0.13
 
 var peer_id := 1
 var command := PlayerCommand.new()
@@ -28,7 +32,12 @@ var use_target := []
 var bot: Bot
 var _match: GameMatch
 var _held_target := []
-var _model: Node3D
+var _model: Figure
+## Your own arms, in front of the camera.
+var _arms: Arms
+## Your body and gun as mirrors show them. Only made where there is a mirror.
+var _reflection: Figure
+var _reflected_gun: GunModel
 ## Seen in your own hands, or in a teammate's.
 var _gun: GunModel
 var _torch: SpotLight3D
@@ -57,12 +66,10 @@ func _ready() -> void:
 	if is_local():
 		_add_camera()
 		return
-	_model = Node3D.new()
+	_model = Figure.create(outfit())
+	# Posed every frame along with the gun, so nothing in it may lag behind.
+	_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_model)
-	var shirt := Color.from_hsv(fposmod(peer_id * 0.37, 1.0), 0.6, 0.7)
-	Shapes.box(_model, Vector3(0.5, 0.7, 0.28), Vector3(0, 1.1, 0), shirt)
-	Shapes.box(_model, Vector3(0.42, 0.75, 0.24), Vector3(0, 0.38, 0), Color(0.2, 0.22, 0.28))
-	Shapes.box(_model, Vector3(0.28, 0.28, 0.28), Vector3(0, 1.62, 0), Color(0.85, 0.65, 0.5))
 	var tag := Shapes.label(self, state().name, Vector3(0, 2.1, 0))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
@@ -73,6 +80,10 @@ func is_local() -> bool:
 
 func state() -> PlayerState:
 	return _match.state.players[peer_id]
+
+
+func outfit() -> Dictionary:
+	return Outfits.player(_match.config.names.keys().find(peer_id))
 
 
 func eye_position() -> Vector3:
@@ -233,6 +244,7 @@ func _add_camera() -> void:
 	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	camera.fov = 80
 	camera.near = 0.05
+	camera.cull_mask &= ~Layers.REFLECTION
 	add_child(camera)
 	_torch = SpotLight3D.new()
 	_torch.spot_range = 20
@@ -241,17 +253,24 @@ func _add_camera() -> void:
 	_torch.shadow_enabled = true
 	_torch.position = Vector3(-0.15, -0.1, 0)
 	camera.add_child(_torch)
+	_arms = Arms.create(outfit(), true)
+	camera.add_child(_arms)
 	_place_camera(1.0)
 	camera.make_current()
 
 
 ## Players who are out watch through a teammate's eyes.
-func _place_camera(smoothing: float) -> void:
+func watched() -> Player:
 	var viewed := self
 	if state().life == PlayerState.Life.OUT:
 		for player: Player in _match.players.values():
 			if player.state().is_up():
 				viewed = player
+	return viewed
+
+
+func _place_camera(smoothing: float) -> void:
+	var viewed := watched()
 	var eye := EYE if viewed.state().is_up() else DOWNED_EYE
 	var origin := viewed.get_global_transform_interpolated().origin
 	var height := lerpf(camera.global_position.y - origin.y, eye, smoothing)
@@ -262,44 +281,87 @@ func _process(delta: float) -> void:
 	_hold_gun(delta)
 	if camera != null:
 		_place_camera(minf(delta * 10.0, 1.0))
+		if _reflection != null:
+			_pose_reflection(delta)
 	elif _model != null:
 		_model.visible = state().life != PlayerState.Life.OUT
-		var fall := -1.4 if state().life == PlayerState.Life.DOWNED else 0.0
-		_model.rotation.x = lerpf(_model.rotation.x, fall, minf(delta * 8.0, 1.0))
+		var viewer := _match.local_player()
+		_model.head.visible = viewer == null or viewer.watched() != self
+		var is_down := state().life == PlayerState.Life.DOWNED
+		var weight := minf(delta * 8.0, 1.0)
+		_model.rotation.x = lerpf(_model.rotation.x, -PI / 2 if is_down else 0.0, weight)
+		_model.position = _model.position.lerp(Vector3(0, LYING_HEIGHT, 0.8) if is_down else Vector3.ZERO, weight)
+		if is_down:
+			_model.crawl(delta)
+		else:
+			_model.aim(delta, _gun, command.pitch)
 
 
-## Shows whatever this player is holding now, however they came by it.
 func _hold_gun(delta: float) -> void:
+	_gun = _carry(_gun, camera if is_local() else _model, is_local(), delta)
+	if _arms != null:
+		_arms.visible = _gun.visible
+		_arms.hold(_gun, _gun.transform, SHOULDERS, ELBOWS)
+
+
+## Shows whatever this player is holding now, however they came by it. Returns the
+## gun, which is a new one after a change. in_view is for the gun in front of your eyes.
+func _carry(gun: GunModel, holder: Node3D, in_view: bool, delta: float) -> GunModel:
 	var held: StringName = state().weapon().id
-	var rest: Vector3 = GunDesigns.HANDLING[held].hold if is_local() else TEAMMATE_HOLD
-	if _gun == null or _gun.id != held:
-		if _gun != null:
-			_gun.queue_free()
-		_gun = GunModel.create(held, is_local())
-		(camera if is_local() else _model).add_child(_gun)
+	var pitch := Figure.gun_pitch(gun, command.pitch) if gun != null else command.pitch
+	var rest: Vector3 = GunDesigns.HANDLING[held].hold if in_view else Figure.gun_rest(GunDesigns.HANDLING[held], pitch)
+	if gun == null or gun.id != held:
+		if gun != null:
+			gun.queue_free()
+		gun = GunModel.create(held, in_view)
+		holder.add_child(gun)
 		# Comes up from below, as if just drawn.
-		_gun.position = rest + Vector3.DOWN * 0.25
-		_gun.rotation.x = -0.6
-	_gun.visible = state().is_up()
+		gun.position = rest + Vector3.DOWN * 0.25
+		gun.rotation.x = -0.6
+	gun.visible = state().is_up()
 	var action := state().action
-	_gun.reloading = clampf(action.progress / action.duration, 0.0, 1.0) if action.get("kind") == &"reload" else -1.0
-	var turn := Vector3(0, TOE_IN, 0) if is_local() else Vector3(command.pitch, 0, 0)
-	if is_local():
-		turn += _gun.handling.reload.tilt * _gun.tilt_amount()
-	_gun.position = _gun.position.lerp(rest, minf(delta * 14.0, 1.0))
-	_gun.rotation = _gun.rotation.lerp(turn, minf(delta * 12.0, 1.0))
+	gun.reloading = clampf(action.progress / action.duration, 0.0, 1.0) if action.get("kind") == &"reload" else -1.0
+	var turn := Vector3(0, TOE_IN, 0) if in_view else Vector3(pitch, 0, 0)
+	if in_view:
+		turn += gun.handling.reload.tilt * gun.tilt_amount()
+	gun.position = gun.position.lerp(rest, minf(delta * 14.0, 1.0))
+	gun.rotation = gun.rotation.lerp(turn, minf(delta * 12.0, 1.0))
+	return gun
+
+
+## Gives you a body that only mirrors show, posed as teammates see you.
+func show_in_mirrors() -> void:
+	_reflection = Figure.create(outfit())
+	_reflection.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_reflection)
+	_only_in_mirrors(_reflection)
+
+
+func _pose_reflection(delta: float) -> void:
+	var before := _reflected_gun
+	_reflected_gun = _carry(_reflected_gun, _reflection, false, delta)
+	if _reflected_gun != before:
+		_only_in_mirrors(_reflected_gun)
+	_reflection.aim(delta, _reflected_gun, command.pitch)
+
+
+static func _only_in_mirrors(node: Node3D) -> void:
+	for piece: VisualInstance3D in node.find_children("*", "VisualInstance3D", true, false):
+		piece.layers = Layers.REFLECTION
 
 
 func show_shot() -> void:
-	if _gun != null:
-		_gun.fire()
-		_gun.position += Vector3(0, 0.1, 1.0) * _gun.handling.kick
-		_gun.rotation.x += _gun.handling.climb
+	for gun: GunModel in [_gun, _reflected_gun]:
+		if gun != null:
+			gun.fire()
+			gun.position += Vector3(0, 0.1, 1.0) * gun.handling.kick
+			gun.rotation.x += gun.handling.climb
 
 
 func jab_gun() -> void:
-	if _gun != null:
-		_gun.position += Vector3(0, -0.036, -0.21)
+	for gun: GunModel in [_gun, _reflected_gun]:
+		if gun != null:
+			gun.position += Vector3(0, -0.036, -0.21)
 
 
 ## Where the light of a shot comes from.

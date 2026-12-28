@@ -11,6 +11,10 @@ const REPATH_INTERVAL := 0.35
 ## The visible head must stay inside the capsule, which cannot be taller and
 ## still climb through a window.
 const HEAD_HEIGHT := 1.31
+## Keeps a stooping figure's head below the top of the capsule.
+const SIZE := 0.92
+## Starts clawing at this distance from a player.
+const CLAW_RANGE := 1.9
 const CLIMB_HEIGHT := 0.4
 const RADIUS := 0.3
 ## A round cannot end while a zombie is lost, so one that gets nowhere for this
@@ -25,12 +29,16 @@ var _path: Array[Vector2i] = []
 var _repath := 0.0
 var _cooldown := 0.0
 var _windup := 0.0
+## Seconds into the swing being shown, or negative. The host sends it with positions.
+var swing := -1.0
+var _arm := Arms.RIGHT
 var _anchor := Vector3.ZERO
 var _idle := 0.0
 var _remote := Vector4.ZERO
-var _body := Node3D.new()
+var _body: Figure
+## How far into clawing at someone it looks. Only for show.
+var _attack := 0.0
 var _collider := CollisionShape3D.new()
-var _legs: Array[MeshInstance3D] = []
 
 
 func setup(game_match: GameMatch, id: int) -> void:
@@ -45,25 +53,8 @@ func setup(game_match: GameMatch, id: int) -> void:
 	_collider.shape = capsule
 	_collider.position.y = 0.82
 	add_child(_collider)
+	_body = Figure.create(Outfits.zombie(id), SIZE)
 	add_child(_body)
-	var skin := Color(0.4, 0.5, 0.34) if id % 3 else Color(0.5, 0.48, 0.4)
-	var shirt: Color = [Color(0.3, 0.27, 0.3), Color(0.35, 0.22, 0.18), Color(0.2, 0.28, 0.33)][id % 3]
-	Shapes.box(_body, Vector3(0.46, 0.65, 0.26), Vector3(0, 1.0, 0), shirt)
-	Shapes.box(_body, Vector3(0.28, 0.3, 0.28), Vector3(0, 1.47, 0), skin)
-	for x: float in [-1.0, 1.0]:
-		_legs.append(Shapes.box(_body, Vector3(0.17, 0.78, 0.18), Vector3(0.12 * x, 0.39, 0), Color(0.18, 0.2, 0.27)))
-		Shapes.box(_body, Vector3(0.12, 0.12, 0.55), Vector3(0.28 * x, 1.2, -0.3), skin)
-		var eye := Shapes.box(_body, Vector3(0.06, 0.06, 0.02), Vector3(0.07 * x, 1.51, -0.145), Color(1.0, 0.35, 0.1))
-		eye.material_override = _eye_material()
-
-
-static var _eyes: StandardMaterial3D
-static func _eye_material() -> StandardMaterial3D:
-	if _eyes == null:
-		_eyes = StandardMaterial3D.new()
-		_eyes.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_eyes.albedo_color = Color(1.0, 0.45, 0.1)
-	return _eyes
 
 
 func place(at: Vector3) -> void:
@@ -75,7 +66,17 @@ func place(at: Vector3) -> void:
 	reset_physics_interpolation()
 
 
-func set_remote(pos: Vector3, yaw: float) -> void:
+## Shows a swing, with the other arm than last time.
+func start_swing(at: float) -> void:
+	swing = at
+	_arm = 1 - _arm
+
+
+func set_remote(pos: Vector3, yaw: float, host_swing := -1.0) -> void:
+	# Only a new swing matters. One already showing runs by itself, and the end of one
+	# that arrives late must not start it again.
+	if host_swing >= 0.0 and host_swing < WINDUP and (swing < 0.0 or host_swing < swing - 0.25):
+		start_swing(host_swing)
 	if global_position.distance_to(pos) > 4.0:
 		place(pos)
 	_remote = Vector4(pos.x, pos.y, pos.z, yaw)
@@ -95,10 +96,15 @@ func take_damage(amount: float) -> bool:
 	return hp <= 0.0
 
 
-func _process(_delta: float) -> void:
-	var swing := sin(Time.get_ticks_msec() * 0.004 * maxf(speed, 1.0) + zombie_id) * 0.5
-	_legs[0].rotation.x = swing
-	_legs[1].rotation.x = -swing
+func _process(delta: float) -> void:
+	var target := _match.nearest_standing_player(global_position)
+	var near := target != null and target.global_position.distance_to(global_position) < CLAW_RANGE
+	_attack = move_toward(_attack, 1.0 if near else 0.0, delta * 4.0)
+	if swing >= 0.0:
+		swing += delta
+		if swing > Figure.SWING_ENDS:
+			swing = -1.0
+	_body.shamble(delta, zombie_id, _attack, swing, _arm)
 
 
 func _physics_process(delta: float) -> void:
@@ -134,6 +140,7 @@ func _think(delta: float) -> void:
 		if _cooldown == 0.0:
 			_cooldown = ATTACK_INTERVAL
 			_windup = WINDUP
+			start_swing(0.0)
 		_idle = 0.0
 	else:
 		steer = _walk(target.global_position)
@@ -177,6 +184,9 @@ func _walk(goal: Vector3) -> Vector3:
 		sideways.y = 0
 		_face(forward)
 		if window != -1 and _match.state.windows[window] > 0:
+			if swing < 0.0 and _cooldown <= WINDUP:
+				# In time to land as the board comes off.
+				start_swing(0.0)
 			if _cooldown == 0.0:
 				_cooldown = TEAR_INTERVAL
 				_match.state.tear_board(window)
