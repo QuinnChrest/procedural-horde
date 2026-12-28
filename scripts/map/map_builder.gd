@@ -25,6 +25,8 @@ var _boards: Array[Array] = []
 var _board_bodies: Array[CollisionShape3D] = []
 var _doors: Array[Node3D] = []
 var _box_label: Label3D
+## The guns that can rise out of the Lucky Coffin.
+var _box_guns: Array[GunModel] = []
 
 
 func setup(state: GameState) -> void:
@@ -153,9 +155,12 @@ func _build_station(id: int) -> void:
 	var bottom := 1.0 if station.kind == &"weapon" else 0.0
 	var center := Vector3(0, bottom + size.y / 2, size.z / 2)
 	if station.kind == &"weapon":
-		Shapes.box(node, size, center, color.darkened(0.55))
-		Shapes.box(node, Vector3(0.75, 0.09, 0.05), center + Vector3(0, 0.03, 0.04), color)
-		Shapes.box(node, Vector3(0.1, 0.24, 0.05), center + Vector3(-0.18, -0.12, 0.04), color)
+		# Wide enough for the longest gun.
+		Shapes.box(node, Vector3(1.3, size.y, size.z), center, color.darkened(0.55))
+		var gun := GunModel.create(station.item)
+		gun.rotation.y = -PI / 2
+		gun.position = center + Vector3(0, 0, 0.08) - gun.basis * gun.bounds().get_center()
+		node.add_child(gun)
 	else:
 		Shapes.solid(node, size, center, color)
 		Shapes.box(node, Vector3(size.x * 0.8, 0.12, 0.03), Vector3(0, size.y * 0.75, size.z + 0.01), color.lightened(0.5))
@@ -169,6 +174,13 @@ func _build_station(id: int) -> void:
 	var sign_label := Shapes.label(node, sign_text, Vector3(0, maxf(bottom + size.y, 1.7) + 0.35, size.z + 0.05))
 	if station.kind == &"box":
 		_box_label = sign_label
+		for item in Shop.BOX_POOL:
+			var gun := GunModel.create(item)
+			gun.rotation.y = -PI / 2
+			gun.position = Vector3(0, size.y + 0.42, size.z / 2) - gun.basis * gun.bounds().get_center()
+			gun.visible = false
+			node.add_child(gun)
+			_box_guns.append(gun)
 	Shapes.body(node, Vector3(size.x, 2.0, size.z + 0.3), Vector3(0, 1.0, size.z / 2), Layers.INTERACT).set_meta(&"use", [&"station", id])
 
 
@@ -190,3 +202,15 @@ func _refresh_box() -> void:
 			_box_label.text = "?  ?  ?"
 		GameState.Box.OFFERING:
 			_box_label.text = Shop.WEAPONS[_state.box.weapon].title
+
+
+## The coffin flicks through its guns while it rolls, then holds up the offer.
+func _process(_delta: float) -> void:
+	for i in _box_guns.size():
+		match _state.box.phase:
+			GameState.Box.ROLLING:
+				_box_guns[i].visible = i == Time.get_ticks_msec() / 110 % _box_guns.size()
+			GameState.Box.OFFERING:
+				_box_guns[i].visible = _box_guns[i].id == _state.box.weapon
+			_:
+				_box_guns[i].visible = false

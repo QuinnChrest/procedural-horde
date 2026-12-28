@@ -8,6 +8,8 @@ Built with Godot 4.8.
 - **Test:** `bash tools/run_tests.sh` runs every test file in parallel. Needs Node for the leaderboard server.
 - **Test co-op:** `bash tools/test_coop.sh` runs two real copies playing together, both controlled by bots, with a leaderboard server.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
+- **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds or zombies.
+- **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
@@ -25,6 +27,8 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
 | `scripts/game/main.gd` | Menu, lobby, connection, and saving results |
 | `scripts/actors/` | Player and zombie bodies |
+| `scripts/weapons/` | The gun models: `gun_designs.gd` has their shapes and handling, `gun_finish.gd` their materials |
+| `scripts/dev/gun_range.gd` | The gun range, a hand-made place outside the map generator |
 | `scripts/audio/match_sounds.gd` | Turns events in a run into sound, on each peer |
 | `sounds/` | The sound files |
 | `tools/sounds/` | How the sound files were made from the original recordings |
@@ -69,6 +73,16 @@ them. Two exceptions keep play responsive: peers move their own body at once and
 host, and shooters report which zombie they hit, which the host checks for plausibility.
 
 Hosting uses UDP port 24817. Friends outside your network need that port forwarded, or a VPN.
+
+## Guns
+
+Each gun is drawn in code from outlines and turned profiles, in `gun_designs.gd`. `HANDLING` there sets how it is
+held, how hard it kicks and which parts move. None of that changes how a gun plays; its damage, spread and
+other numbers are in `shop.gd`. The same model appears in your hands, in a teammate's, on walls and over the
+Lucky Coffin.
+
+To add a gun: a row in `Shop.WEAPONS`, a row in `HANDLING`, a function that draws it, and a `shot_` sound. The
+gun range and the tests pick it up from there. The range button is left out of exported release builds.
 
 ## Sounds
 

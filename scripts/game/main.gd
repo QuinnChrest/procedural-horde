@@ -43,6 +43,7 @@ func _ready() -> void:
 	menu.start_pressed.connect(_start_chosen)
 	menu.leave_pressed.connect(leave)
 	menu.quit_pressed.connect(get_tree().quit)
+	menu.range_pressed.connect(start_range)
 	panel.resume_pressed.connect(_set_paused.bind(false))
 	panel.again_pressed.connect(func() -> void: start_run(game.config.daily, game.config.seed))
 	panel.new_map_pressed.connect(func() -> void: start_run(false))
@@ -194,6 +195,12 @@ func start_run(is_daily: bool, map_seed: int = Seeds.random()) -> void:
 	_begin.rpc({seed = Daily.seed_for(date) if is_daily else map_seed, date = date, daily = is_daily, names = _names})
 
 
+## Every gun to look at and shoot, alone. Nothing here is ever recorded.
+func start_range() -> void:
+	_names = {1: menu.player_name()}
+	_begin({seed = 0, date = Daily.today(), daily = false, practice = true, names = _names})
+
+
 @rpc("authority", "call_local", "reliable")
 func _begin(config: Dictionary) -> void:
 	_close_game()
@@ -272,6 +279,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ##   godot --path . -- --join=127.0.0.1 --bot --board=user://test.json
 ## Add --seed=1234 to play that map instead of the daily one. On its own, it
 ## starts a solo run.
+## Add --range on its own to go to the gun range.
 ## Add --server=http://127.0.0.1:8080 to use a leaderboard server.
 func _dev_options() -> Dictionary:
 	var options := {}
@@ -297,6 +305,8 @@ func _run_dev_options(options: Dictionary) -> void:
 			_rematch_after(float(options["rematch-after"]))
 	elif options.has("join"):
 		join(options.join)
+	elif options.has("range"):
+		start_range()
 	elif options.has("seed"):
 		_start_alone()
 

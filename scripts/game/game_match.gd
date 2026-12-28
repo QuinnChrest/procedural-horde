@@ -8,6 +8,7 @@ extends Node3D
 ##
 ## config is {seed, date, daily, names}, sent by the host when the run starts.
 ## Only daily runs count for the leaderboards.
+## Adding practice = true gives the gun range instead of a map.
 ## Peers never work the date out for themselves: their clocks may disagree.
 
 signal finished
@@ -52,8 +53,9 @@ var _clock_timer := 0.0
 
 func setup(new_config: Dictionary) -> void:
 	config = new_config
-	layout = MapGenerator.generate(config.seed)
+	layout = GunRange.plan() if is_practice() else MapGenerator.generate(config.seed)
 	state = GameState.new(layout)
+	state.is_practice = is_practice()
 	state.rng.randomize()
 	nav = NavGrid.new(layout)
 	for i in layout.windows.size():
@@ -64,7 +66,7 @@ func setup(new_config: Dictionary) -> void:
 
 func _ready() -> void:
 	Controls.register()
-	builder = MapBuilder.new()
+	builder = GunRange.new() if is_practice() else MapBuilder.new()
 	add_child(builder)
 	builder.setup(state)
 	for id in state.players:
@@ -124,6 +126,10 @@ func _remove_player(id: int) -> void:
 
 
 # --- Queries ---
+
+func is_practice() -> bool:
+	return config.get("practice", false)
+
 
 func is_host() -> bool:
 	return multiplayer.is_server()
@@ -329,7 +335,7 @@ func swing() -> void:
 		return
 	var hits := []
 	_trace(player, -player.command.aim_basis().z, MELEE_RANGE, hits)
-	player.kick_gun(-3.0)
+	player.jab_gun()
 	swung.emit()
 	if not is_host():
 		state.try_melee(local_id())
@@ -572,17 +578,17 @@ func _show_shot(id: int, ends: PackedVector3Array) -> void:
 	if not players.has(id):
 		return
 	var player := players[id]
-	player.kick_gun(1.0)
+	player.show_shot()
 	shot_fired.emit(id)
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(1.0, 0.8, 0.4)
 	flash.light_energy = 3.0
 	flash.omni_range = 7.0
-	flash.position = player.eye_position() - player.command.aim_basis().z * 0.7
+	flash.position = player.muzzle_position()
 	add_child(flash)
 	_expire(flash, 0.05)
 	for end in ends:
-		_expire(Shapes.box(self, Vector3.ONE * 0.06, end, Color(0.9, 0.75, 0.45)), 0.2)
+		_expire(Shapes.box(self, Vector3.ONE * 0.06, end, Color(0.9, 0.75, 0.45)), GunRange.MARK_TIME if is_practice() else 0.2)
 
 
 func _expire(node: Node, seconds: float) -> void:

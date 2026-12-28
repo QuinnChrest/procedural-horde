@@ -83,6 +83,7 @@ func open_results(game: GameMatch, board: Leaderboard, online: OnlineBoard) -> v
 
 
 func _show_seed(game: GameMatch) -> void:
+	_seed.get_parent().visible = not game.is_practice()
 	_seed.text = "Seed %d" % game.config.seed
 	_seed.set_meta(&"seed", game.config.seed)
 	_copy.text = "Copy"

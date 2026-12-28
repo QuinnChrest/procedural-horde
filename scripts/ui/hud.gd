@@ -126,6 +126,8 @@ func _status_text(state: GameState, player: PlayerState) -> String:
 		return "You are down. A teammate can revive you: %d" % ceili(player.bleed_out)
 	if player.life == PlayerState.Life.OUT:
 		return "You are out. You return next round."
+	if state.is_practice:
+		return "Gun range\nWalk up to a gun and press E. Ammo never runs out."
 	if state.phase == GameState.Phase.INTERMISSION:
 		if state.round_number == 0:
 			return "%s\nFirst round in %d" % [_match.layout.title, ceili(state.time_left)]
@@ -134,6 +136,8 @@ func _status_text(state: GameState, player: PlayerState) -> String:
 
 
 func _points_text(state: GameState, player: PlayerState, delta: float) -> String:
+	if state.is_practice:
+		return ""
 	if player.points != _shown_points:
 		_gain = player.points - _shown_points + (_gain if _gain_time > 0.0 else 0)
 		_gain_time = 1.0
@@ -163,6 +167,8 @@ func _prompt_text(target: Array) -> String:
 		&"station":
 			var station := _match.layout.stations[id]
 			var offer := state.quote(_match.local_id(), id)
+			if state.is_practice:
+				return "E: pick up the %s" % Shop.station_title(station)
 			if offer.refusal != "":
 				return "%s: %s" % [Shop.station_title(station), offer.refusal.to_lower()]
 			if station.kind == &"box":

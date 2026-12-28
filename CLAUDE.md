@@ -17,6 +17,7 @@ Run from Git Bash. Godot was installed with winget and is not on PATH:
 - All tests, in parallel (about 25 seconds): `bash tools/run_tests.sh`
 - Co-op between two real copies (about 45 seconds): `bash tools/test_coop.sh`
 - One test file: `"$godot" --headless --path . -s res://addons/gut/gut_cmdln.gd -gconfig= -gtest=res://tests/test_rules.gd -gexit`
+- Look at the guns: `"$godot" --path . -- --range` to walk among them, or run `tools/gun_shots.tscn` for screenshots
 - After adding a `class_name` or a sound: `"$godot" --headless --path . --import`
 - Start without the menu: options are listed above `_dev_options` in `scripts/game/main.gd`
 

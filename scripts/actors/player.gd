@@ -15,6 +15,9 @@ const REVIVE_RANGE := 2.2
 const MOUSE_SENSITIVITY := 0.0022
 const SNAP_DISTANCE := 1.5
 const HISTORY := 120
+## Turns your own gun slightly inwards, towards the crosshair.
+const TOE_IN := 0.05
+const TEAMMATE_HOLD := Vector3(0.2, 1.25, -0.28)
 
 var peer_id := 1
 var command := PlayerCommand.new()
@@ -26,7 +29,8 @@ var bot: Bot
 var _match: GameMatch
 var _held_target := []
 var _model: Node3D
-var _gun: MeshInstance3D
+## Seen in your own hands, or in a teammate's.
+var _gun: GunModel
 var _torch: SpotLight3D
 var _remote_position := Vector3.ZERO
 ## Own positions by command sequence, to compare with the host's answers.
@@ -59,7 +63,6 @@ func _ready() -> void:
 	Shapes.box(_model, Vector3(0.5, 0.7, 0.28), Vector3(0, 1.1, 0), shirt)
 	Shapes.box(_model, Vector3(0.42, 0.75, 0.24), Vector3(0, 0.38, 0), Color(0.2, 0.22, 0.28))
 	Shapes.box(_model, Vector3(0.28, 0.28, 0.28), Vector3(0, 1.62, 0), Color(0.85, 0.65, 0.5))
-	Shapes.box(_model, Vector3(0.06, 0.09, 0.6), Vector3(0.2, 1.25, -0.4), Color(0.12, 0.12, 0.13))
 	var tag := Shapes.label(self, state().name, Vector3(0, 2.1, 0))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
@@ -231,8 +234,6 @@ func _add_camera() -> void:
 	camera.fov = 80
 	camera.near = 0.05
 	add_child(camera)
-	_gun = Shapes.box(camera, Vector3(0.035, 0.05, 0.3), Vector3(0.2, -0.19, -0.5), Color(0.13, 0.13, 0.14))
-	Shapes.box(_gun, Vector3(0.03, 0.1, 0.05), Vector3(0, -0.07, 0.08), Color(0.24, 0.16, 0.1))
 	_torch = SpotLight3D.new()
 	_torch.spot_range = 20
 	_torch.spot_angle = 32
@@ -258,18 +259,49 @@ func _place_camera(smoothing: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_hold_gun(delta)
 	if camera != null:
 		_place_camera(minf(delta * 10.0, 1.0))
-		_gun.visible = state().is_up()
-		_gun.position = _gun.position.lerp(Vector3(0.2, -0.19, -0.5), minf(delta * 14.0, 1.0))
-		var reloading: bool = state().action.get("kind") == &"reload"
-		_gun.rotation.x = lerpf(_gun.rotation.x, -0.7 if reloading else 0.0, minf(delta * 10.0, 1.0))
 	elif _model != null:
 		_model.visible = state().life != PlayerState.Life.OUT
 		var fall := -1.4 if state().life == PlayerState.Life.DOWNED else 0.0
 		_model.rotation.x = lerpf(_model.rotation.x, fall, minf(delta * 8.0, 1.0))
 
 
-func kick_gun(strength: float) -> void:
+## Shows whatever this player is holding now, however they came by it.
+func _hold_gun(delta: float) -> void:
+	var held: StringName = state().weapon().id
+	var rest: Vector3 = GunDesigns.HANDLING[held].hold if is_local() else TEAMMATE_HOLD
+	if _gun == null or _gun.id != held:
+		if _gun != null:
+			_gun.queue_free()
+		_gun = GunModel.create(held, is_local())
+		(camera if is_local() else _model).add_child(_gun)
+		# Comes up from below, as if just drawn.
+		_gun.position = rest + Vector3.DOWN * 0.25
+		_gun.rotation.x = -0.6
+	_gun.visible = state().is_up()
+	var action := state().action
+	_gun.reloading = clampf(action.progress / action.duration, 0.0, 1.0) if action.get("kind") == &"reload" else -1.0
+	var turn := Vector3(0, TOE_IN, 0) if is_local() else Vector3(command.pitch, 0, 0)
+	if is_local():
+		turn += _gun.handling.reload.tilt * _gun.tilt_amount()
+	_gun.position = _gun.position.lerp(rest, minf(delta * 14.0, 1.0))
+	_gun.rotation = _gun.rotation.lerp(turn, minf(delta * 12.0, 1.0))
+
+
+func show_shot() -> void:
 	if _gun != null:
-		_gun.position += Vector3(0, 0.012, 0.07) * strength
+		_gun.fire()
+		_gun.position += Vector3(0, 0.1, 1.0) * _gun.handling.kick
+		_gun.rotation.x += _gun.handling.climb
+
+
+func jab_gun() -> void:
+	if _gun != null:
+		_gun.position += Vector3(0, -0.036, -0.21)
+
+
+## Where the light of a shot comes from.
+func muzzle_position() -> Vector3:
+	return _gun.to_global(_gun.muzzle) if _gun != null else eye_position() - command.aim_basis().z * 0.7
