@@ -3,6 +3,7 @@ extends Node
 ## Run: godot --audio-driver Dummy --path . res://tools/screenshots.tscn
 
 const BOARD := "user://test_screenshots.json"
+const SETTINGS := "user://test_screenshots.cfg"
 
 var _main: Main
 
@@ -11,6 +12,8 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("res://screenshots")
 	if FileAccess.file_exists(BOARD):
 		DirAccess.remove_absolute(BOARD)
+	# The player's own settings must not change the pictures.
+	Settings.path = SETTINGS
 	_main = Main.new()
 	_main.leaderboard = Leaderboard.new(BOARD)
 	_main._bot = true
@@ -18,6 +21,15 @@ func _ready() -> void:
 	add_child(_main)
 	_main.menu.set_player_name("Tester")
 	await _shoot("1_menu")
+	_main.menu._show_settings(true)
+	ViewSettings.show_fps = true
+	await _shoot("1_settings")
+	var settings := _main.menu._settings.get_child(0) as SettingsList
+	settings.current_tab = 1
+	await _shoot("1_crosshair")
+	settings.current_tab = 0
+	ViewSettings.show_fps = false
+	_main.menu._show_settings(false)
 	_main.menu.picker.choose_custom("barn dance")
 	_main.host()
 	await _shoot("1_lobby")
@@ -32,8 +44,20 @@ func _ready() -> void:
 	var window := game.layout.windows[window_id]
 	_stand(player, window.inside - (window.outside - window.inside) * 2, MapLayout.edge_center(window.edge) + Vector3.UP * 1.3)
 	await _shoot("2_start_room")
+	for shape in Crosshair.TITLES.size():
+		Crosshair.style = {shape = shape, color = Color.GREEN, size = 12.0, thickness = 2.0, gap = 5.0, outline = true}
+		player.get_tree().call_group(Crosshair.GROUP, &"queue_redraw")
+		await _shoot("2_crosshair_%d" % shape)
+	Crosshair.style = Crosshair.DEFAULTS.duplicate()
+	player.get_tree().call_group(Crosshair.GROUP, &"queue_redraw")
+	for fov: float in [ViewSettings.MIN_FOV, ViewSettings.MAX_FOV]:
+		player.camera.fov = fov
+		await _shoot("2_fov_%d" % fov)
+	player.camera.fov = ViewSettings.FOV
 	_main._set_paused(true)
 	await _shoot("2_paused")
+	_main.panel._settings.current_tab = 1
+	await _shoot("2_paused_crosshair")
 	_main._set_paused(false)
 	game.state.time_left = 0.01
 	await get_tree().create_timer(0.2).timeout

@@ -11,12 +11,14 @@ signal quit_pressed
 signal range_pressed
 
 const MAX_NAME := 16
+const WIDEST := 1600.0
 
 var picker: MapPicker
 var _name: LineEdit
 var _address: LineEdit
 var _main: Control
 var _lobby: Control
+var _settings: Control
 var _lobby_text: Label
 var _start: Button
 var _day: Label
@@ -30,6 +32,8 @@ func _ready() -> void:
 	back.color = Color(0.05, 0.05, 0.07)
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(back)
+	var frame := CenteredFrame.new(WIDEST)
+	add_child(frame)
 	var page := VBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	page.offset_left = 110
@@ -37,7 +41,7 @@ func _ready() -> void:
 	page.offset_right = -110
 	page.offset_bottom = -40
 	page.add_theme_constant_override(&"separation", 14)
-	add_child(page)
+	frame.add_child(page)
 	_text(page, "PROCEDURAL HORDE", 60).modulate = Color(0.95, 0.35, 0.25)
 	_day = _text(page, "", 24)
 	_message = _text(page, "", 20)
@@ -64,8 +68,12 @@ func _ready() -> void:
 	# For development, so exported builds leave it out.
 	if OS.is_debug_build():
 		_button(_main, "Gun range", range_pressed.emit)
-	_main.add_child(VolumeSlider.new())
+	_button(_main, "Settings", _show_settings.bind(true))
 	_button(_main, "Quit", quit_pressed.emit)
+	_settings = _column(columns)
+	_settings.add_child(SettingsList.new())
+	_button(_settings, "Back", _show_settings.bind(false))
+	_settings.hide()
 	_lobby = _column(columns)
 	_lobby_text = _text(_lobby, "", 20)
 	_start = _button(_lobby, "Start", start_pressed.emit)
@@ -90,7 +98,7 @@ func open(board: Leaderboard, online: OnlineBoard, message: String = "") -> void
 	show()
 	_message.text = message
 	_lobby.hide()
-	_main.show()
+	_show_settings(false)
 	picker.show()
 	refresh_day(board, online)
 
@@ -109,11 +117,17 @@ func is_stale() -> bool:
 func show_lobby(text: String, can_start: bool) -> void:
 	_message.text = ""
 	_main.hide()
+	_settings.hide()
 	_lobby.show()
 	_lobby_text.text = text
 	_start.visible = can_start
 	# Only the host chooses the map.
 	picker.visible = can_start
+
+
+func _show_settings(is_open: bool) -> void:
+	_settings.visible = is_open
+	_main.visible = not is_open
 
 
 func _process(_delta: float) -> void:

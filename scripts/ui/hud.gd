@@ -4,7 +4,11 @@ extends CanvasLayer
 
 const HINT := "WASD move   Shift sprint   LMB shoot   R reload   V melee   E use   1/2/Q weapons   F torch   Esc menu"
 
+## In the canvas's pixels, where every wide screen is 900 high: a 21:9 screen is filled.
+const WIDEST := 2150.0
+
 var _match: GameMatch
+var _frame := CenteredFrame.new(WIDEST)
 var _round: Label
 var _status: Label
 var _points: Label
@@ -12,7 +16,7 @@ var _weapon: Label
 var _perks: Label
 var _prompt: Label
 var _notice: Label
-var _crosshair: Label
+var _crosshair: Crosshair
 var _hint: Label
 var _progress: ProgressBar
 var _hurt: ColorRect
@@ -33,12 +37,13 @@ func setup(game_match: GameMatch) -> void:
 	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_hurt)
+	add_child(_frame)
 	var center := HORIZONTAL_ALIGNMENT_CENTER
 	var left := HORIZONTAL_ALIGNMENT_LEFT
 	var right := HORIZONTAL_ALIGNMENT_RIGHT
 	_status = _label(26, 0.0, 18, center)
-	_crosshair = _label(24, 0.5, -17, center)
-	_crosshair.text = "+"
+	_crosshair = Crosshair.new()
+	_frame.add_child(_crosshair)
 	_prompt = _label(22, 0.5, 60, center)
 	_notice = _label(22, 0.5, 130, center)
 	_round = _label(72, 1.0, -120, left)
@@ -57,12 +62,12 @@ func setup(game_match: GameMatch) -> void:
 	_progress.offset_right = 110
 	_progress.offset_top = 98
 	_progress.offset_bottom = 108
-	add_child(_progress)
+	_frame.add_child(_progress)
 	_match.notice_shown.connect(show_notice)
-	_match.hit_shown.connect(func(killed: bool) -> void: _hit_time = 0.2 if killed else 0.1)
+	_match.hit_shown.connect(func(killed: bool, _headshot: bool) -> void: _hit_time = 0.2 if killed else 0.1)
 
 
-## A full-width line, offset in pixels from a fraction of screen height.
+## A line as wide as the frame, offset in pixels from a fraction of screen height.
 func _label(font_size: int, anchor_y: float, offset: float, align: HorizontalAlignment) -> Label:
 	var label := Label.new()
 	label.anchor_right = 1.0
@@ -76,7 +81,7 @@ func _label(font_size: int, anchor_y: float, offset: float, align: HorizontalAli
 	label.add_theme_font_size_override(&"font_size", font_size)
 	label.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	label.add_theme_constant_override(&"outline_size", 6)
-	add_child(label)
+	_frame.add_child(label)
 	return label
 
 
@@ -105,7 +110,7 @@ func _process(delta: float) -> void:
 	_notice_time -= delta
 	_notice.visible = _notice_time > 0.0
 	_hit_time -= delta
-	_crosshair.modulate = Color.RED if _hit_time > 0.0 else Color.WHITE
+	_crosshair.is_hit = _hit_time > 0.0
 	_crosshair.visible = player.is_up()
 	_hint_time -= delta
 	_hint.modulate.a = clampf(_hint_time, 0.0, 0.7)

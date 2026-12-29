@@ -19,7 +19,7 @@ static func apply_saved() -> void:
 func _ready() -> void:
 	var label := Label.new()
 	label.text = "Volume"
-	label.custom_minimum_size.x = 90
+	label.custom_minimum_size.x = SettingsList.LABEL_WIDTH
 	add_child(label)
 	_slider.max_value = 1.0
 	_slider.step = 0.05

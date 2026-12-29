@@ -15,7 +15,7 @@ var _again: Button
 var _new_map: Button
 var _seed: Label
 var _copy: Button
-var _volume: VolumeSlider
+var _settings: SettingsList
 
 
 func _ready() -> void:
@@ -43,9 +43,9 @@ func _ready() -> void:
 	seed_row.add_child(_copy)
 	_boards = BoardsView.new()
 	column.add_child(_boards)
-	_volume = VolumeSlider.new()
-	_volume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(_volume)
+	_settings = SettingsList.new()
+	_settings.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(_settings)
 	_resume = _button(column, "Resume", resume_pressed)
 	_again = _button(column, "Play again", again_pressed)
 	_new_map = _button(column, "New random map (just for fun)", new_map_pressed)
@@ -58,7 +58,7 @@ func open_pause(game: GameMatch, is_solo: bool) -> void:
 	_detail.text = "" if is_solo else "The game keeps running for everyone."
 	_show_seed(game)
 	_boards.hide()
-	_volume.show()
+	_settings.show()
 	_resume.show()
 	_again.hide()
 	_new_map.hide()
@@ -75,7 +75,7 @@ func open_results(game: GameMatch, board: Leaderboard, online: OnlineBoard) -> v
 	if game.config.daily:
 		_boards.show_day(board, online, game.config.date)
 	_resume.hide()
-	_volume.hide()
+	_settings.hide()
 	_again.text = "Play again" if game.config.daily else "Play this map again"
 	_again.visible = game.is_host()
 	_new_map.visible = game.is_host()
