@@ -2,8 +2,14 @@ extends GutTest
 ## Checks what must hold on every map, over many seeds.
 
 const SEEDS := 2000
+## Buildings that every map of a theme has, and how many.
+const BUILDINGS := {
+	&"farm": {&"house": 1, &"barn": 1}, &"hospital": {&"main": 1, &"wing": 2},
+	&"station": {&"living": 1, &"science": 1, &"tunnel": 1, &"plant": 1},
+}
+const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "2:7283bca19608b9706bed9e03e41757f4a01d16b131cecae6266a6aaf2b6c8a50"
+const GOLDEN := "3:b3b215b5ea6e38debd345e0484d7327e7c6fb52a3b4aa119f8ebeb3cd5faf041"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -61,11 +67,14 @@ func _problems(layout: MapLayout) -> Array[String]:
 		return s.room == layout.start_room and Shop.station_price(s) <= PlayerState.START_POINTS)
 	if starters.is_empty():
 		problems.append("nothing affordable at the start")
-	for kind: StringName in [&"house", &"barn"]:
-		if layout.buildings.filter(func(b: Dictionary) -> bool: return b.kind == kind).size() != 1:
-			problems.append("a farm needs one %s" % kind)
-	if layout.kinds[0] != &"yard" or layout.building_of[0] != MapLayout.OUTSIDE:
-		problems.append("no yard")
+	for kind: StringName in BUILDINGS[layout.theme]:
+		if layout.buildings.filter(func(b: Dictionary) -> bool: return b.kind == kind).size() != BUILDINGS[layout.theme][kind]:
+			problems.append("wrong number of %s buildings" % kind)
+	if layout.kinds[0] != OPEN_AREA[layout.theme] or layout.building_of[0] != MapLayout.OUTSIDE:
+		problems.append("the main open area is not first")
+	for i in layout.rooms.size():
+		if layout.building_of[i] != MapLayout.OUTSIDE and not (layout.buildings[layout.building_of[i]].rect as Rect2i).encloses(layout.rooms[i]):
+			problems.append("room outside its building")
 	if layout.building_of[layout.start_room] == MapLayout.OUTSIDE:
 		problems.append("starts outdoors")
 	if layout.attempts > 20:
@@ -118,19 +127,39 @@ func test_walls_and_props_block_straight_lines() -> void:
 	assert_true(nav.can_touch(outside, inside, func(_edge: Vector3i) -> bool: return false))
 
 
-func test_the_look_covers_everything_the_plan_can_ask_for() -> void:
-	assert_eq(FarmLook.PALETTES.size(), MapGenerator.LOOKS)
-	var look := FarmLook.new(MapBuilder.new(), MapGenerator.generate(3))
+func test_every_theme_comes_up_about_as_often() -> void:
+	var counts := {}
+	for map_seed in 300:
+		var theme := MapGenerator.generate(map_seed).theme
+		counts[theme] = counts.get(theme, 0) + 1
+	for theme in MapGenerator.THEMES:
+		assert_between(counts.get(theme, 0) as int, 70, 130, theme)
+
+
+func test_the_looks_cover_everything_the_plans_can_ask_for() -> void:
+	_check_look(&"farm", FarmPlan.PROPS, FarmLook.PALETTES)
+	_check_look(&"hospital", HospitalPlan.PROPS, HospitalLook.PALETTES)
+	_check_look(&"station", StationPlan.PROPS, StationLook.PALETTES)
+
+
+func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
+	assert_eq(palettes.size(), MapGenerator.LOOKS)
+	var map_seed := 0
+	while MapGenerator.generate(map_seed).theme != theme:
+		map_seed += 1
+	var map := MapBuilder.new()
+	add_child(map)
+	# Builds the whole place, so a missing colour or surface is an error here.
+	map.setup(GameState.new(MapGenerator.generate(map_seed)))
 	var kinds := {&"lamp": 1}
-	for kind in FarmPlan.PROPS:
-		for prop: Array in FarmPlan.PROPS[kind]:
-			kinds[prop[0]] = prop[1]
+	for kind: StringName in props:
+		for entry: Array in props[kind]:
+			kinds[entry[0]] = entry[1]
 	for kind: StringName in kinds:
 		var node := Node3D.new()
-		var size: Vector3 = look.prop(node, kind)
+		var size: Vector3 = map._look.prop(node, kind)
 		assert_gt(node.get_child_count(), 0, kind)
 		# Pathfinding only knows about whole cells, so nothing may stick out.
 		assert_true(size.x <= kinds[kind] * MapLayout.CELL and size.z <= MapLayout.CELL, kind)
 		node.free()
-	look._map.ceiling.free()
-	look._map.free()
+	map.free()

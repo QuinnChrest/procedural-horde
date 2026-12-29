@@ -5,7 +5,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 ## Working
 
 - Daily map from the UTC date, plus custom maps by seed, alone or in co-op
-- Farm theme, the first map theme: four palettes, three kinds of field
+- Three map themes, each with four palettes: farm, hospital and polar station
 - Rounds, eight weapons, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
@@ -25,6 +25,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | Hit marker sounds | Automatic tests, and measured against the gunshots. **Not** yet judged by a person |
 | Map generation | Automatic checks on 2,000 maps |
 | Farm look | Screenshots only |
+| Hospital and station | Automatic tests, bots and screenshots. Floor area, windows and door prices are close to the farm's. **Not** yet played or judged by a person |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | Character models, hands, zombie walks and swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
@@ -35,8 +36,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 ## Known gaps
 
-- No music, and no farm sounds
-- Every map is a farm until there is a second theme
+- No music, and no sounds that belong to a theme, such as wind or a humming light
+- Zombies wear the same six outfits on every theme
 - Everything is made of simple shapes and textures drawn in code
 - Zombies have one way of dying, and no reaction to being hit
 - Friends cannot join a run in progress
@@ -50,12 +51,13 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 Suggestions, not decisions. Roughly in order of value:
 
-1. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
-2. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
+1. **Play a hospital and a station,** to judge how they look and whether they are as hard as a farm.
+2. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
+3. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
    and include the licence notices described in ASSETS.md.
-3. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
-4. **Music,** as CC0 recordings.
-5. **Easier joining,** such as invite codes, so hosts need not forward a port.
+4. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
+5. **Music,** as CC0 recordings.
+6. **Easier joining,** such as invite codes, so hosts need not forward a port.
 
 ## Where to change things
 
@@ -65,9 +67,10 @@ Suggestions, not decisions. Roughly in order of value:
 | How guns look, sit in view, kick and move | `scripts/weapons/gun_designs.gd` |
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
-| Farm size, rooms, names, furniture | `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
+| Size, rooms, names and furniture of a theme | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
 | Doors, windows, shops on maps | `scripts/map/map_generator.gd` (raise `VERSION`) |
-| Colours, lighting, how the farm looks | `scripts/map/themes/farm_look.gd`. Changing `LOOKS` alters maps |
+| Colours, lighting, how a theme looks | Its look, such as `scripts/map/themes/farm_look.gd`. Changing `LOOKS` alters maps |
+| What all themes share | `scripts/map/map_plan.gd`, `scripts/map/map_look.gd` |
 | How zombies and players behave | `scripts/actors/zombie.gd`, `player.gd` |
 | Bodies, clothes, colours | `scripts/actors/outfits.gd` |
 | How characters stand, walk and swing | `scripts/actors/figure.gd` |

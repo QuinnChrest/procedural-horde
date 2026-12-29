@@ -1,101 +1,37 @@
 class_name FarmLook
-extends RefCounted
+extends MapLook
 ## What a farm looks like: the sky, wall surfaces, roofs, furniture, and the
-## fields around it. A theme's look supplies the functions that MapBuilder
-## calls: build, wall, post and prop.
-##
-## Nothing here may stop anyone, except props, whose size is passed back.
-## Zombies walk through the crops, and cannot see things the layout lacks.
-## Small variations come from _hash, so everyone sees the same farm.
+## fields around it. Zombies walk through the crops.
 
 ## One is drawn per map, so each day has its own light. Keep as many as
 ## MapGenerator.LOOKS.
 const PALETTES: Array[Dictionary] = [
 	{ # Clear night
 		sky = Color(0.03, 0.05, 0.12), horizon = Color(0.12, 0.17, 0.3), ambient = Color(0.42, 0.5, 0.75), moon = Color(0.62, 0.74, 1.0), moonlight = 0.75, fog = 0.012,
-		barn = Color(0.52, 0.12, 0.09), house = Color(0.82, 0.82, 0.78), roof = Color(0.24, 0.24, 0.3), grass = Color(0.2, 0.27, 0.15), crop = Color(0.3, 0.42, 0.16)},
+		barn = Color(0.52, 0.12, 0.09), house = Color(0.82, 0.82, 0.78), roof = Color(0.24, 0.24, 0.3), ground = Color(0.2, 0.27, 0.15), crop = Color(0.3, 0.42, 0.16)},
 	{ # Harvest dusk
 		sky = Color(0.13, 0.08, 0.17), horizon = Color(0.5, 0.29, 0.2), ambient = Color(0.62, 0.55, 0.62), moon = Color(1.0, 0.74, 0.54), moonlight = 0.65, fog = 0.012,
-		barn = Color(0.46, 0.15, 0.09), house = Color(0.74, 0.7, 0.58), roof = Color(0.3, 0.2, 0.17), grass = Color(0.33, 0.28, 0.13), crop = Color(0.58, 0.45, 0.18)},
+		barn = Color(0.46, 0.15, 0.09), house = Color(0.74, 0.7, 0.58), roof = Color(0.3, 0.2, 0.17), ground = Color(0.33, 0.28, 0.13), crop = Color(0.58, 0.45, 0.18)},
 	{ # Foggy dawn
 		sky = Color(0.27, 0.32, 0.38), horizon = Color(0.43, 0.46, 0.47), ambient = Color(0.6, 0.66, 0.7), moon = Color(0.86, 0.9, 0.95), moonlight = 0.5, fog = 0.024,
-		barn = Color(0.42, 0.17, 0.14), house = Color(0.6, 0.7, 0.68), roof = Color(0.28, 0.3, 0.3), grass = Color(0.25, 0.31, 0.21), crop = Color(0.45, 0.48, 0.24)},
+		barn = Color(0.42, 0.17, 0.14), house = Color(0.6, 0.7, 0.68), roof = Color(0.28, 0.3, 0.3), ground = Color(0.25, 0.31, 0.21), crop = Color(0.45, 0.48, 0.24)},
 	{ # First snow
 		sky = Color(0.07, 0.09, 0.15), horizon = Color(0.25, 0.3, 0.4), ambient = Color(0.55, 0.62, 0.8), moon = Color(0.8, 0.87, 1.0), moonlight = 0.6, fog = 0.02,
-		barn = Color(0.5, 0.13, 0.11), house = Color(0.66, 0.56, 0.42), roof = Color(0.78, 0.81, 0.88), grass = Color(0.68, 0.71, 0.78), crop = Color(0.5, 0.45, 0.33)},
+		barn = Color(0.5, 0.13, 0.11), house = Color(0.66, 0.56, 0.42), roof = Color(0.78, 0.81, 0.88), ground = Color(0.68, 0.71, 0.78), crop = Color(0.5, 0.45, 0.33)},
 ]
-const LAMP := Color(1.0, 0.76, 0.46)
 const TRIM := Color(0.84, 0.82, 0.76)
-const TIMBER := Color(0.36, 0.25, 0.16)
 const PLANK := Color(0.52, 0.39, 0.26)
 const FENCE := Color(0.47, 0.41, 0.33)
 const STRAW := Color(0.8, 0.64, 0.3)
 const METAL := Color(0.44, 0.47, 0.5)
 ## Rise of each roof for every metre across it.
 const PITCH := {&"house": 0.4, &"barn": 0.5, &"stable": 0.34, &"coop": 0.3}
-const HEIGHT := MapBuilder.HEIGHT
-const CELL := MapLayout.CELL
 ## How far the fields run past the edge of the map, in cells.
 const FIELD := 11
 
-var _map: MapBuilder
-var _layout: MapLayout
-var _palette: Dictionary
-
 
 func _init(map: MapBuilder, layout: MapLayout) -> void:
-	_map = map
-	_layout = layout
-	_palette = PALETTES[layout.look]
-
-
-func build() -> void:
-	_build_sky()
-	var extent := Vector3(_layout.size.x, 0, _layout.size.y) * CELL
-	Shapes.box(_map, Vector3(extent.x + 160, 0.2, extent.z + 160), extent / 2 + Vector3.DOWN * 0.14, _ground(_palette.grass))
-	for i in _layout.rooms.size():
-		_build_room(i)
-	for building in _layout.buildings:
-		_build_roof(building)
-	_plant_fields()
-	_build_landmarks()
-
-
-func _build_sky() -> void:
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = _palette.sky
-	sky.sky_horizon_color = _palette.horizon
-	sky.ground_horizon_color = _palette.horizon
-	sky.ground_bottom_color = _palette.horizon
-	sky.sun_angle_max = 4.0
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = Sky.new()
-	environment.sky.sky_material = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = _palette.ambient
-	environment.ambient_light_energy = 0.4
-	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.fog_enabled = true
-	environment.fog_light_color = _palette.horizon
-	environment.fog_density = _palette.fog
-	environment.fog_sky_affect = 0.25
-	var node := WorldEnvironment.new()
-	node.environment = environment
-	_map.add_child(node)
-	# The moon hangs over the fields, so it lights the side of the yard you face.
-	var moon := DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-38, rad_to_deg(atan2(_layout.front.x, _layout.front.y)) + 28, 0)
-	moon.light_energy = _palette.moonlight
-	moon.light_color = _palette.moon
-	moon.shadow_enabled = true
-	moon.directional_shadow_max_distance = 60.0
-	_map.add_child(moon)
-
-
-func _ground(color: Color) -> Material:
-	return Patterns.material(&"soil", color)
+	super(map, layout, PALETTES)
 
 
 # --- Rooms ---
@@ -130,7 +66,7 @@ func _build_room(i: int) -> void:
 func _floor(kind: StringName) -> Material:
 	match kind:
 		&"yard":
-			return _ground(Color(0.38, 0.31, 0.23).lerp(_palette.grass, 0.25))
+			return _ground(Color(0.38, 0.31, 0.23).lerp(_palette.ground, 0.25))
 		&"pen":
 			return _ground(Color(0.3, 0.23, 0.16))
 		&"garden":
@@ -151,58 +87,29 @@ func _lantern(parent: Node3D, at: Vector3) -> void:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-static var _glows: Dictionary[Color, StandardMaterial3D] = {}
-static func _glow(color: Color) -> StandardMaterial3D:
-	if not _glows.has(color):
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = color.lightened(0.4)
-		_glows[color] = mat
-	return _glows[color]
-
-
-func _light(parent: Node3D, at: Vector3, reach: float, energy: float) -> void:
-	var lamp := OmniLight3D.new()
-	lamp.position = at
-	lamp.omni_range = reach
-	lamp.light_energy = energy
-	lamp.light_color = LAMP
-	lamp.shadow_enabled = true
-	lamp.distance_fade_enabled = true
-	lamp.distance_fade_begin = 28.0
-	parent.add_child(lamp)
-
-
 # --- Walls and roofs ---
 
-func wall(edge: Vector3i, bottom: float, top: float) -> void:
-	var at := MapLayout.edge_center(edge)
-	var across := Vector3.RIGHT if edge.z == 0 else Vector3.BACK
-	if _layout.is_fence(edge):
-		var rails := maxi(2, roundi(top / 0.31))
-		for i in rails:
-			var plank := Vector3(CELL, 0.24, 0.05) if edge.z == 1 else Vector3(0.05, 0.24, CELL)
-			Shapes.box(_map, plank, at + Vector3.UP * (top * (i + 0.5) / rails), FENCE.darkened(0.12 * _hash(edge.x * 5 + i, edge.y * 3)))
-		return
-	# Two thin layers, because each side of a wall faces a different room.
-	var cells := MapLayout.edge_cells(edge)
-	for i in 2:
-		var half := MapBuilder.THICK / 2
-		var size := Vector3(CELL, top - bottom, half) if edge.z == 1 else Vector3(half, top - bottom, CELL)
-		Shapes.box(_map, size, at + across * half * (i - 0.5) + Vector3.UP * (top + bottom) / 2, _surface(cells[i], cells[1 - i]))
-
-
-## The face of a wall seen from one cell, with another cell behind it.
-func _surface(from: Vector2i, behind: Vector2i) -> Material:
-	var inside := _layout.building_at(from)
-	if inside == MapLayout.OUTSIDE:
-		return _siding(_layout.buildings[_layout.building_at(behind)].kind)
-	match _layout.kinds[_layout.room_at(from)]:
+func _inner_wall(kind: StringName) -> Material:
+	match kind:
 		&"kitchen":
 			return Patterns.material(&"clapboard", Color(0.62, 0.66, 0.56))
 		&"parlour":
 			return Shapes.material(Color(0.56, 0.42, 0.36))
 	return Patterns.material(&"planks", PLANK)
+
+
+func _fence(edge: Vector3i, at: Vector3, top: float) -> void:
+	var rails := maxi(2, roundi(top / 0.31))
+	for i in rails:
+		Shapes.box(_map, _along(edge, 0.24, 0.05), at + Vector3.UP * (top * (i + 0.5) / rails), FENCE.darkened(0.12 * _hash(edge.x * 5 + i, edge.y * 3)))
+
+
+func _fence_post(at: Vector3) -> void:
+	Shapes.box(_map, Vector3(0.14, 1.42, 0.14), at + Vector3.UP * 0.71, FENCE.darkened(0.25))
+
+
+func _trim() -> Color:
+	return TRIM
 
 
 func _siding(kind: StringName) -> Material:
@@ -214,19 +121,6 @@ func _siding(kind: StringName) -> Material:
 		&"stable":
 			return Patterns.material(&"planks", Color(0.42, 0.29, 0.18))
 	return Patterns.material(&"planks", Color(0.5, 0.53, 0.5))
-
-
-## Trims the corners and openings of buildings, and stands posts along fences.
-func post(at: Vector3, edges: Array) -> void:
-	var walls := edges.filter(func(edge: Vector3i) -> bool: return not _layout.is_fence(edge))
-	if walls.is_empty():
-		Shapes.box(_map, Vector3(0.14, 1.42, 0.14), at + Vector3.UP * 0.71, FENCE.darkened(0.25))
-		return
-	for axis in 2:
-		var straight := walls.filter(func(edge: Vector3i) -> bool: return edge.z == axis and _layout.edges[edge] == MapLayout.Edge.WALL)
-		if straight.size() == 2:
-			return
-	Shapes.box(_map, Vector3(0.26, HEIGHT, 0.26), at + Vector3.UP * HEIGHT / 2, TRIM)
 
 
 func _build_roof(building: Dictionary) -> void:
@@ -444,6 +338,11 @@ func _plant_garden(room: Rect2i) -> void:
 					plant.scale = Vector3(1, 0.75, 1) * (0.7 + 0.5 * _hash(x + n, y * 7))
 
 
+func _build_land() -> void:
+	_plant_fields()
+	_build_landmarks()
+
+
 ## Crops grow right up to the farm, so the horde has to come out of them.
 func _plant_fields() -> void:
 	var near: Dictionary[Vector2i, bool] = {}
@@ -497,7 +396,7 @@ func _plant(crop: StringName, spots: Array) -> void:
 		&"pasture":
 			for blade in 5:
 				_blade(tool, blade * 1.3, Vector3(0.05, 0, -0.03), Vector3(0.05, 0, 0.03), Vector3(0.2, 0.35, 0))
-	var color: Color = {&"corn": _palette.crop, &"wheat": STRAW.lerp(_palette.crop, 0.3), &"pasture": _palette.grass.lightened(0.1)}[crop]
+	var color: Color = {&"corn": _palette.crop, &"wheat": STRAW.lerp(_palette.crop, 0.3), &"pasture": _palette.ground.lightened(0.1)}[crop]
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -541,7 +440,7 @@ func _build_landmarks() -> void:
 	for i in 26:
 		var angle := i * TAU / 26 + _hash(i, 1) * 0.15
 		var out := Vector3(cos(angle), 0, sin(angle))
-		_tree(extent / 2 + out * (extent.length() / 2 + 12.0 + 14.0 * _hash(i, 2)), 0.8 + 0.7 * _hash(i, 3))
+		_tree(extent / 2 + out * (extent.length() / 2 + 12.0 + 14.0 * _hash(i, 2)), 0.8 + 0.7 * _hash(i, 3), _palette.ground.darkened(0.45))
 
 
 func _silo(at: Vector3, scale := 1.0) -> void:
@@ -580,19 +479,3 @@ func _windpump(at: Vector3) -> void:
 		wheel.add_child(arm)
 		Shapes.box(arm, Vector3(0.38, 1.5, 0.04), Vector3(0, 1.05, 0), METAL.lightened(0.15)).rotation.y = 0.4
 	wheel.create_tween().set_loops().tween_property(wheel, ^"rotation:z", TAU, 9.0).from(0.0)
-
-
-func _tree(at: Vector3, scale: float) -> void:
-	var node := Node3D.new()
-	node.position = at
-	node.scale = Vector3.ONE * scale
-	node.rotation.y = at.x
-	_map.add_child(node)
-	Shapes.cylinder(node, 0.35, 3.5, Vector3(0, 1.75, 0), TIMBER.darkened(0.4), 0.2)
-	var leaves: Color = _palette.grass.darkened(0.45)
-	for blob: Vector4 in [Vector4(0, 5.0, 0, 2.3), Vector4(1.3, 4.2, 0.4, 1.6), Vector4(-1.1, 4.3, -0.7, 1.7)]:
-		Shapes.ball(node, blob.w, Vector3(blob.x, blob.y, blob.z), leaves)
-
-
-func _hash(x: int, y: int) -> float:
-	return fposmod(sin(x * 12.9898 + y * 78.233) * 43758.5453, 1.0)

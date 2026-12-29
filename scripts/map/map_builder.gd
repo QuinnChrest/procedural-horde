@@ -12,7 +12,6 @@ const THICK := 0.2
 ## Fences stop bodies, but anyone can see and shoot over them.
 const FENCE_HEIGHT := 1.25
 const BOARD_COLOR := Color(0.72, 0.52, 0.3)
-const DOOR_COLOR := Color(0.42, 0.27, 0.16)
 const STATION_COLOR := {
 	&"weapon": Color(0.9, 0.85, 0.6), &"box": Color(0.3, 0.12, 0.4), &"ammo": Color(0.25, 0.4, 0.2),
 	&"tough": Color(0.6, 0.12, 0.1), &"quick": Color(0.1, 0.45, 0.25), &"swift": Color(0.75, 0.5, 0.1),
@@ -20,7 +19,7 @@ const STATION_COLOR := {
 var ceiling := Node3D.new()
 var _state: GameState
 var _layout: MapLayout
-var _look: FarmLook
+var _look: MapLook
 var _boards: Array[Array] = []
 var _board_bodies: Array[CollisionShape3D] = []
 var _doors: Array[Node3D] = []
@@ -36,6 +35,10 @@ func setup(state: GameState) -> void:
 	match _layout.theme:
 		&"farm":
 			_look = FarmLook.new(self, _layout)
+		&"hospital":
+			_look = HospitalLook.new(self, _layout)
+		&"station":
+			_look = StationLook.new(self, _layout)
 	var extent := Vector2(_layout.size) * MapLayout.CELL
 	Shapes.body(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.1, extent.y / 2), Layers.WORLD)
 	_look.build()
@@ -128,12 +131,9 @@ func _build_door(id: int) -> void:
 	var node := _edge_node(door.edge, door.cells[0], door.cells[1])
 	var width := MapLayout.CELL - THICK
 	var height := FENCE_HEIGHT if _layout.is_fence(door.edge) else OPENING_HEIGHT
-	Shapes.solid(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, Patterns.material(&"planks", DOOR_COLOR))
+	Shapes.body(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, Layers.WORLD)
+	_look.door(node, width, height)
 	for side: float in [-1.0, 1.0]:
-		for y: float in [0.24, 0.8]:
-			Shapes.box(node, Vector3(width, 0.16, 0.05), Vector3(0, y * height, 0.075 * side), DOOR_COLOR.lightened(0.25))
-		var brace := Shapes.box(node, Vector3(width * 0.95, 0.12, 0.04), Vector3(0, height * 0.52, 0.07 * side), DOOR_COLOR.lightened(0.25))
-		brace.rotation.z = atan2(height * 0.5, width) * side
 		Shapes.label(node, str(door.cost), Vector3(0, height * 0.8, 0.13 * side)).rotation.y = 0.0 if side > 0 else PI
 	Shapes.body(node, Vector3(width, OPENING_HEIGHT, 0.4), Vector3.UP * OPENING_HEIGHT / 2, Layers.INTERACT).set_meta(&"use", [&"door", id])
 	_doors.append(node)

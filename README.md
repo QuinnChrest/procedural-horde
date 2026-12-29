@@ -11,7 +11,7 @@ Built with Godot 4.8.
 - **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, and one of each walk, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `game` or `range` for only those.
-- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`.
+- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
 
@@ -55,17 +55,23 @@ seed. Leave it empty for a random map. Words work too, and always give the same 
 
 ## Map themes
 
-The only theme so far is the farm: a fenced yard, with a farmhouse, a barn and a stable or coop around it.
+Each seed picks one of three themes, all equally likely:
+
+- **Farm:** a fenced yard, with a farmhouse, a barn and a stable or coop around it.
+- **Hospital:** a long corridor with wards behind it, and an ambulance bay between two wings. Some have a walled garden.
+- **Station:** a polar research station. Two huts joined by a tunnel, with a landing pad and a generator, and sometimes a depot.
+
 Open areas are rooms without a building, so the rules, doors, windows and pathfinding treat them the same.
 
 To add a theme:
 
-1. Write a plan like `farm_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
-2. Write a look like `farm_look.gd`: sky, walls, props and scenery. Only props may block the way, and must fit their cells.
+1. Write a plan that extends `MapPlan`, like `hospital_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
+2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, props and scenery. Only props may block the way, and must fit their cells.
 3. Add its name to `MapGenerator.THEMES`, and a case where the plan and the look are made (`map_generator.gd`, `map_builder.gd`).
-   Both variables are typed for the farm, so give the plans and the looks a shared base class first. The checks in
-   `test_map.gd` that expect a yard, house and barn should then apply to farms only.
-4. Raise `MapGenerator.VERSION` and update `GOLDEN`. Each seed then picks one of the themes.
+4. Add its buildings, open area and look to the checks in `test_map.gd`.
+5. Raise `MapGenerator.VERSION` and update `GOLDEN`.
+
+Keep floor area, windows and door prices close to the other themes, since the difficulty was judged on farms.
 
 ## Multiplayer rules
 

@@ -5,7 +5,8 @@ extends RefCounted
 
 const SIZE := 128
 ## Metres that one copy of each texture covers.
-const TILE := {&"clapboard": 1.0, &"planks": 1.2, &"floorboards": 1.2, &"shingles": 1.6, &"soil": 4.0, &"straw": 1.4}
+const TILE := {&"clapboard": 1.0, &"planks": 1.2, &"floorboards": 1.2, &"shingles": 1.6, &"soil": 4.0, &"snow": 6.0, &"straw": 1.4,
+	&"tiles": 1.2, &"checks": 1.5, &"dado": 3.0, &"brick": 1.0, &"corrugated": 1.2}
 
 static var _textures: Dictionary[StringName, ImageTexture] = {}
 static var _materials: Dictionary[Array, StandardMaterial3D] = {}
@@ -29,7 +30,7 @@ static func material(pattern: StringName, color: Color) -> StandardMaterial3D:
 
 static func _texture(pattern: StringName) -> ImageTexture:
 	if not _textures.has(pattern):
-		var image := _soil() if pattern == &"soil" else _draw(pattern)
+		var image := _soil() if pattern == &"soil" else _snow() if pattern == &"snow" else _draw(pattern)
 		image.generate_mipmaps()
 		_textures[pattern] = ImageTexture.create_from_image(image)
 	return _textures[pattern]
@@ -42,6 +43,17 @@ static func _soil() -> Image:
 	var image := noise.get_seamless_image(SIZE, SIZE)
 	image.convert(Image.FORMAT_RGB8)
 	image.adjust_bcs(1.35, 0.38, 1.0)
+	return image
+
+
+## Soft drifts, with none of the grit of soil.
+static func _snow() -> Image:
+	var noise := FastNoiseLite.new()
+	noise.seed = 9
+	noise.frequency = 0.03
+	var image := noise.get_seamless_image(SIZE, SIZE)
+	image.convert(Image.FORMAT_RGB8)
+	image.adjust_bcs(1.75, 0.15, 1.0)
 	return image
 
 
@@ -60,8 +72,27 @@ static func _draw(pattern: StringName) -> Image:
 					shade = _board((x + row % 2 * 16) % SIZE, row * 40, 32) * (0.6 + 0.4 * float(y % 32) / 32)
 				&"straw":
 					shade = 0.6 + 0.25 * _hash(x / 2 + y / 9 * 31, y / 9) + 0.15 * _hash(x / 11, y / 2)
+				&"tiles":
+					shade = _tile(x, y, 32)
+				&"checks":
+					shade = _tile(x, y, 64) * (1.0 if (x / 64 + y / 64) % 2 == 0 else 0.55)
+				&"brick":
+					var course := y / 16
+					shade = 1.15 if y % 16 < 2 or (x + course % 2 * 16) % 32 < 2 else 0.7 + 0.3 * _hash((x + course % 2 * 16) % SIZE / 32, course)
+				&"corrugated":
+					shade = 0.78 + 0.22 * sin(x * TAU / 16)
+				&"dado":
+					# One copy is as tall as a wall: tiles below a dark rail, paint above.
+					var up := SIZE - y
+					shade = _tile(x, y, 8) * 0.72 if up < 50 else (0.35 if up < 53 else 1.0)
 			image.set_pixel(x, y, Color(shade, shade, shade))
 	return image
+
+
+static func _tile(x: int, y: int, width: int) -> float:
+	if x % width == 0 or y % width == 0:
+		return 0.62
+	return 0.92 + 0.08 * _hash(x / width, y / width)
 
 
 ## Boards side by side across, with a dark gap between and grain along them.

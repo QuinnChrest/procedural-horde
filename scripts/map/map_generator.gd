@@ -8,11 +8,11 @@ extends RefCounted
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 2
+const VERSION := 3
 
 ## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
-const THEMES: Array[StringName] = [&"farm"]
-## Palettes to choose from in every theme: see FarmLook.PALETTES.
+const THEMES: Array[StringName] = [&"farm", &"hospital", &"station"]
+## Palettes to choose from in every theme: see PALETTES in each look.
 const LOOKS := 4
 const YARD := 5
 const MIN_ROOMS := 7
@@ -23,7 +23,7 @@ const MAX_ATTEMPTS := 60
 
 var _rng := MapRng.new()
 var _layout: MapLayout
-var _plan: FarmPlan
+var _plan: MapPlan
 
 
 static func generate(map_seed: int) -> MapLayout:
@@ -32,9 +32,12 @@ static func generate(map_seed: int) -> MapLayout:
 
 func _run(map_seed: int) -> MapLayout:
 	_rng.seed = map_seed
+	# Chosen once, so a theme that needs more drafts is not picked less often.
+	var theme: StringName = _rng.pick(THEMES)
 	for attempt in MAX_ATTEMPTS:
 		_layout = MapLayout.new()
 		_layout.map_seed = map_seed
+		_layout.theme = theme
 		_layout.attempts = attempt + 1
 		if _try():
 			return _layout
@@ -44,11 +47,14 @@ func _run(map_seed: int) -> MapLayout:
 
 ## A few random layouts cannot fit everything; those return false and are redrawn.
 func _try() -> bool:
-	_layout.theme = _rng.pick(THEMES)
 	_layout.look = _rng.randi_range(0, LOOKS - 1)
 	match _layout.theme:
 		&"farm":
 			_plan = FarmPlan.new(_layout, _rng)
+		&"hospital":
+			_plan = HospitalPlan.new(_layout, _rng)
+		&"station":
+			_plan = StationPlan.new(_layout, _rng)
 	_plan.draw()
 	if _layout.rooms.size() < MIN_ROOMS or _layout.rooms.size() > MAX_ROOMS:
 		return false
