@@ -78,7 +78,7 @@ func _ready() -> void:
 	game.state.window_changed.emit(window_id)
 	for i in 3:
 		game.spawn_zombie(window_id)
-	await get_tree().create_timer(2.2).timeout
+	await get_tree().create_timer(2.2 + Zombie.RISE_TIME).timeout
 	await _shoot("3_window_attack")
 	for id in game.zombies.keys():
 		game._kill_zombie.rpc(id)
@@ -115,6 +115,7 @@ func _ready() -> void:
 	overhead.look_at_from_position(middle + Vector3(0, 44, 10), middle)
 	for i in game.layout.windows.size():
 		game.spawn_zombie(i)
+	await get_tree().create_timer(Zombie.RISE_TIME).timeout
 	await _shoot("6_overhead")
 	game.state.damage_player(1, 9999)
 	await _shoot("7_results")

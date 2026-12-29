@@ -8,22 +8,33 @@ const WINDUP := 0.35
 const ATTACK_INTERVAL := 1.1
 const TEAR_INTERVAL := 1.2
 const REPATH_INTERVAL := 0.35
-## The visible head must stay inside the capsule, which cannot be taller and
-## still climb through a window.
+## The visible head must stay inside the capsule.
 const HEAD_HEIGHT := 1.31
 ## Keeps a stooping figure's head below the top of the capsule.
 const SIZE := 0.92
 ## Starts clawing at this distance from a player.
 const CLAW_RANGE := 1.9
-const CLIMB_HEIGHT := 0.4
+## How long it takes to dig itself out of the ground. It can be shot meanwhile.
+const RISE_TIME := 1.4
 const RADIUS := 0.3
 ## A round cannot end while a zombie is lost, so one that gets nowhere for this
 ## long is sent back to a window.
 const STUCK_TIME := 8.0
+## About how high the middle of the head is when standing.
+const STANDING_HEAD := 1.45
+## Metres before and past an open window between which a body is in its frame. By the
+## end it is clear of the posts, but someone inside with their back to the wall is not in it.
+const FRAME_FROM := -0.45
+const FRAME_TO := 0.42
+## Zombies climb in one at a time, at least this far apart.
+const FRAME_GAP := 0.7
+const CLIMB_PACE := 0.7
 
 var zombie_id := 0
 var hp := 100.0
 var speed := 1.5
+## The open window it is climbing through, or -1.
+var frame := -1
 var _match: GameMatch
 var _path: Array[Vector2i] = []
 var _repath := 0.0
@@ -38,6 +49,12 @@ var _remote := Vector4.ZERO
 var _body: Figure
 ## How far into clawing at someone it looks. Only for show.
 var _attack := 0.0
+## Seconds since it began to come out of the ground, or negative.
+var _rising := -1.0
+## How much of the climbing pose shows.
+var _climbing := 0.0
+## Metres past the window, for that pose.
+var _climb_along := 0.0
 var _collider := CollisionShape3D.new()
 
 
@@ -63,7 +80,38 @@ func place(at: Vector3) -> void:
 	_remote = Vector4(at.x, at.y, at.z, rotation.y)
 	_idle = 0.0
 	_path.clear()
+	frame = -1
+	_rising = -1.0
+	_climbing = 0.0
 	reset_physics_interpolation()
+
+
+## Puts it in the ground at a point, to dig itself out there, facing the way it will go.
+func rise_from(at: Vector3, towards: Vector3) -> void:
+	rotation.y = atan2(at.x - towards.x, at.z - towards.z)
+	place(at)
+	_rising = 0.0
+	_show(0.0)
+
+
+func is_rising() -> bool:
+	return _rising >= 0.0
+
+
+## True while too little of it is out of the ground to fall over.
+func is_buried() -> bool:
+	return is_rising() and _rising < RISE_TIME * 0.7
+
+
+## True when hit here is hit in the head.
+func is_head(point: Vector3) -> bool:
+	if not is_rising() and _climbing == 0.0:
+		return point.y - global_position.y > HEAD_HEIGHT
+	return (point - head_point()).dot(global_basis * _body.spine()) > HEAD_HEIGHT - STANDING_HEAD
+
+
+func head_point() -> Vector3:
+	return global_transform * _body.head_middle()
 
 
 ## Shows a swing, with the other arm than last time.
@@ -77,7 +125,8 @@ func set_remote(pos: Vector3, yaw: float, host_swing := -1.0) -> void:
 	# that arrives late must not start it again.
 	if host_swing >= 0.0 and host_swing < WINDUP and (swing < 0.0 or host_swing < swing - 0.25):
 		start_swing(host_swing)
-	if global_position.distance_to(pos) > 4.0:
+	# Until it is out, only an update from before it was moved could place it elsewhere.
+	if not is_rising() and global_position.distance_to(pos) > 4.0:
 		place(pos)
 	_remote = Vector4(pos.x, pos.y, pos.z, yaw)
 
@@ -104,20 +153,54 @@ func _process(delta: float) -> void:
 		swing += delta
 		if swing > Figure.SWING_ENDS:
 			swing = -1.0
+	if is_rising():
+		_rising += delta
+		if _rising >= RISE_TIME:
+			_rising = -1.0
+			_anchor = global_position
+	_show(delta)
+
+
+func _show(delta: float) -> void:
 	_body.shamble(delta, zombie_id, _attack, swing, _arm)
+	if is_rising():
+		_body.rise(_rising / RISE_TIME)
+	else:
+		_show_climb(delta)
+	_fit_capsule()
+
+
+## Every peer sees the climb from where the zombie is, so it needs no messages.
+func _show_climb(delta: float) -> void:
+	var here := get_global_transform_interpolated().origin
+	var goal := 0.0
+	if frame != -1:
+		_climb_along = _match.window_offset(frame, here).x
+		goal = clampf((_climb_along - FRAME_FROM) / 0.12, 0.0, 1.0) * clampf((FRAME_TO + 0.08 - _climb_along) / 0.12, 0.0, 1.0)
+	_climbing = move_toward(_climbing, goal, delta * 9.0)
+	if _climbing > 0.0:
+		_body.climb(_climb_along, zombie_id, _climbing)
+
+
+## Keeps what bullets can hit on the body, however it is bent.
+func _fit_capsule() -> void:
+	var fit := Transform3D(Basis.IDENTITY, Vector3(0, 0.82, 0))
+	if is_rising() or _climbing > 0.0:
+		var up := _body.spine()
+		var bent := Transform3D(Basis(Quaternion(Vector3.UP, up)), _body.head_middle() + up * (0.82 - STANDING_HEAD))
+		fit = bent if is_rising() else fit.interpolate_with(bent, _climbing)
+	_collider.transform = fit
 
 
 func _physics_process(delta: float) -> void:
+	frame = _match.frame_at(global_position)
 	if _match.is_host():
-		if not _match.state.is_over():
+		if not is_rising() and not _match.state.is_over():
 			_think(delta)
-	else:
+	elif not is_rising():
 		var weight := 1.0 - exp(-14.0 * delta)
 		global_position = global_position.lerp(Vector3(_remote.x, _remote.y, _remote.z), weight)
 		rotation.y = lerp_angle(rotation.y, _remote.w, weight)
-	var climb := CLIMB_HEIGHT if _match.window_near(global_position) != -1 else 0.0
-	_body.position.y = move_toward(_body.position.y, climb, 3.0 * delta)
-	_collider.position.y = 0.82 + _body.position.y
 
 
 func _think(delta: float) -> void:
@@ -131,25 +214,49 @@ func _think(delta: float) -> void:
 	var steer := Vector3.ZERO
 	if _windup > 0.0:
 		_windup -= delta
-		_face(to_target)
+		if frame == -1:
+			_face(to_target)
 		if _windup <= 0.0 and to_target.length() < REACH * 1.25 and _can_touch(target):
 			_match.state.damage_player(target.peer_id, _match.state.zombie_damage())
 		_idle = 0.0
-	elif to_target.length() <= REACH and _can_touch(target):
+	elif frame == -1 and to_target.length() <= REACH and _can_touch(target):
 		_face(to_target)
 		if _cooldown == 0.0:
 			_cooldown = ATTACK_INTERVAL
 			_windup = WINDUP
 			start_swing(0.0)
 		_idle = 0.0
-	else:
+	elif frame == -1:
 		steer = _walk(target.global_position)
+	if frame != -1:
+		_climb_in(delta)
+		_watch_for_stuck(delta)
+		return
 	steer += _match.crowd_push(self)
 	velocity = steer.limit_length(1.0) * speed
 	velocity.y = 0.0
 	move_and_slide()
 	global_position.y = 0.0
 	_watch_for_stuck(delta)
+
+
+## Straight through the window, whatever is beyond it. Nothing may turn or push a body
+## while it is between the posts, or it would catch on them.
+func _climb_in(delta: float) -> void:
+	var window := _match.layout.windows[frame]
+	var inward := Vector3(window.inside.x - window.outside.x, 0, window.inside.y - window.outside.y)
+	_face(inward)
+	if _match.is_frame_taken(frame, self):
+		_idle = 0.0
+		return
+	var pace := speed * CLIMB_PACE * delta
+	var offset := _match.window_offset(frame, global_position)
+	var aside := Vector3(-inward.z, 0, inward.x)
+	global_position += aside * (move_toward(offset.y, 0.0, pace) - offset.y)
+	if absf(offset.y) < 0.3:
+		global_position += inward * pace
+	# The way on starts from inside, not from where it planned to climb in.
+	_path.clear()
 
 
 func _can_touch(target: Player) -> bool:
@@ -194,9 +301,12 @@ func _walk(goal: Vector3) -> Vector3:
 			return (forward * 0.3 + sideways).limit_length(1.0)
 		if sideways.length() > 0.2 and _match.layout.kind_between(here, _path[1]) != MapLayout.Edge.OPEN:
 			return (sideways * 4.0).limit_length(1.0)
+		if window != -1 and _match.is_frame_taken(window, self):
+			_idle = 0.0
+			return Vector3.ZERO
 		if MapLayout.cell_center(_path[1]).distance_to(global_position) < 0.3:
 			_path.remove_at(0)
-		return (forward + sideways * 3.0).limit_length(0.7 if window != -1 else 1.0)
+		return (forward + sideways * 3.0).limit_length(CLIMB_PACE if window != -1 else 1.0)
 	var point := MapLayout.cell_center(_path[0])
 	if _path.size() > 1 and Vector2(point.x - global_position.x, point.z - global_position.z).length() < 0.25:
 		_path.remove_at(0)

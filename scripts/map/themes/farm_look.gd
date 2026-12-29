@@ -104,6 +104,10 @@ func footing(kind: StringName) -> StringName:
 	return &"straw"
 
 
+func soil() -> Material:
+	return super() if _palette.has("snowy") else _ground(Color(0.24, 0.17, 0.11))
+
+
 func _lantern(parent: Node3D, at: Vector3) -> void:
 	# No shadows: beside its own light, a lantern would darken half the ceiling.
 	for part: MeshInstance3D in [

@@ -14,7 +14,7 @@ func think(player: Player, game: GameMatch) -> void:
 		return
 	var threat := _nearest_visible(player, game)
 	if threat != null:
-		var head := threat.global_position + Vector3.UP * (1.47 + threat._body.position.y)
+		var head := threat.head_point()
 		player.command.look_along(head - player.eye_position())
 		game.pull_trigger(true)
 		if player.global_position.distance_to(threat.global_position) < 1.8:
@@ -33,7 +33,7 @@ func _nearest_visible(player: Player, game: GameMatch) -> Zombie:
 		var distance := player.global_position.distance_to(zombie.global_position)
 		if best != null and distance > player.global_position.distance_to(best.global_position):
 			continue
-		var query := PhysicsRayQueryParameters3D.create(player.eye_position(), zombie.global_position + Vector3.UP * 1.5, Layers.WORLD)
+		var query := PhysicsRayQueryParameters3D.create(player.eye_position(), zombie.head_point(), Layers.WORLD)
 		if player.get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 			best = zombie
 	return best

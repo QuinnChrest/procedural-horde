@@ -97,6 +97,7 @@ func setup(game_match: GameMatch) -> void:
 	_match.shot_fired.connect(_on_shot_fired)
 	_match.trigger_clicked.connect(play.bind(&"dry_fire"))
 	_match.swung.connect(play.bind(&"swing"))
+	_match.zombie_rose.connect(_on_zombie_rose)
 	_match.zombie_killed.connect(func(at: Vector3) -> void: play_at(&"zombie_death", at + Vector3.UP))
 
 
@@ -262,6 +263,14 @@ func _is_step(body: Node3D, delta: float, seen: Dictionary[int, Dictionary], str
 		return false
 	walk.taken -= 1.0
 	return true
+
+
+## Digging sounds like slow, deep steps in whatever it is digging through.
+func _on_zombie_rose(at: Vector3) -> void:
+	var digging := create_tween()
+	for i in 4:
+		digging.tween_callback(_step.bind(at, false, ZOMBIE_STEP + 2.0, 0.7))
+		digging.tween_interval(Zombie.RISE_TIME / 4.0)
 
 
 func _step(at: Vector3, is_own: bool, level: float, pitch: float) -> void:

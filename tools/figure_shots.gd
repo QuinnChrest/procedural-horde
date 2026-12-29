@@ -75,6 +75,36 @@ func _zombies() -> void:
 			figures[i]._pace = Vector3.ZERO
 			figures[i].shamble(0.0, 1, 1.0, moments[i], Arms.RIGHT)
 		await _shoot("figures_swing_%s" % view[0])
+	# Out of the ground, then over a sill, each from the side and from the front.
+	var soil := Shapes.material(Color(0.24, 0.17, 0.11))
+	for figure in figures:
+		_stage.add_child(Burrow.create(figure.position, soil, 0.1))
+	for view: Array in [["side", PI / 2], ["front", PI - 0.4]]:
+		for i in count:
+			figures[i].rotation.y = view[1]
+			figures[i]._pace = Vector3.ZERO
+			figures[i].shamble(0.0, i, 0.0)
+			figures[i].rise([0.12, 0.3, 0.45, 0.6, 0.75, 0.9][i])
+		await _shoot("figures_rise_%s" % view[0], 0.3)
+	for child in _stage.get_children():
+		if child is Burrow:
+			child.free()
+	for view: Array in [["side", PI / 2, 0.68], ["front", PI - 0.6, 0.68]]:
+		var sills: Array[Node] = []
+		for i in count:
+			var along: float = [-0.4, -0.25, -0.1, 0.05, 0.2, 0.36][i]
+			figures[i].position.x = (i - (count - 1) / 2.0) * 1.35
+			figures[i].rotation.y = view[1]
+			figures[i]._pace = Vector3(0, 0, -1.0)
+			figures[i].shamble(0.0, i, 0.0)
+			figures[i].climb(along, 0, 1.0)
+			var sill := Shapes.box(_stage, Vector3(1.0, 0.6, 0.2), Vector3.ZERO, Color(0.6, 0.55, 0.45))
+			sill.transform = figures[i].transform * Transform3D(Basis.IDENTITY, Vector3(0, 0.3, along))
+			sills.append(sill)
+		_camera.size = 4.7
+		await _shoot("figures_climb_%s" % view[0])
+		for sill in sills:
+			sill.free()
 	_stage.free()
 
 

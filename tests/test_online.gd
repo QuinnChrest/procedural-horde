@@ -20,7 +20,11 @@ func after_each() -> void:
 
 func _clean() -> void:
 	for suffix: String in ["", "-wal", "-shm"]:
-		DirAccess.remove_absolute(DB + suffix)
+		# A server that was just stopped can hold its files a moment longer.
+		for i in 200:
+			if not FileAccess.file_exists(DB + suffix) or DirAccess.remove_absolute(DB + suffix) == OK:
+				break
+			OS.delay_msec(10)
 	for who: String in ["a", "b"]:
 		for suffix: String in ["_key.txt", "_unsent.json"]:
 			DirAccess.remove_absolute("user://test_online_%s%s" % [who, suffix])
