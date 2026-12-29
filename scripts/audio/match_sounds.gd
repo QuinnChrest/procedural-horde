@@ -126,7 +126,7 @@ func _stream(sound: StringName) -> AudioStream:
 
 
 ## A sound with no place: your own actions, and cues for everyone.
-func play(sound: StringName, level := 0.0, vary := 0.0) -> void:
+func play(sound: StringName, level := 0.0, vary := 0.0, pitch := 1.0) -> void:
 	if not _is_due(sound):
 		return
 	var voice := _flat[0]
@@ -138,13 +138,13 @@ func play(sound: StringName, level := 0.0, vary := 0.0) -> void:
 			voice = other
 	voice.stream = _stream(sound)
 	voice.volume_db = level + LEVELS.get(sound, 0.0)
-	voice.pitch_scale = _rng.randf_range(1.0 - vary, 1.0 + vary)
+	voice.pitch_scale = pitch * _rng.randf_range(1.0 - vary, 1.0 + vary)
 	voice.play()
 	played.emit(sound, Vector3.INF)
 
 
 ## A sound at a point in the map. `throat` keeps it moving with a zombie.
-func play_at(sound: StringName, at: Vector3, level := 0.0, throat: Zombie = null) -> void:
+func play_at(sound: StringName, at: Vector3, level := 0.0, throat: Zombie = null, pitch := 1.0) -> void:
 	if not _is_due(sound):
 		return
 	var index := 0
@@ -161,7 +161,7 @@ func play_at(sound: StringName, at: Vector3, level := 0.0, throat: Zombie = null
 	voice.global_position = at
 	voice.stream = _stream(sound)
 	voice.volume_db = level + LEVELS.get(sound, 0.0)
-	voice.pitch_scale = _rng.randf_range(0.93, 1.07)
+	voice.pitch_scale = pitch * _rng.randf_range(0.93, 1.07)
 	voice.play()
 	played.emit(sound, at)
 
@@ -370,15 +370,16 @@ func _on_player_changed(id: int) -> void:
 
 
 ## Your own sounds have no direction; a teammate's come from where they are.
-func _play_by(id: int, sound: StringName, level := 0.0, vary := 0.0) -> void:
+func _play_by(id: int, sound: StringName, level := 0.0, vary := 0.0, pitch := 1.0) -> void:
 	if id == _match.local_id():
-		play(sound, level, vary)
+		play(sound, level, vary, pitch)
 	elif _match.players.has(id):
-		play_at(sound, _match.players[id].eye_position(), level)
+		play_at(sound, _match.players[id].eye_position(), level, null, pitch)
 
 
 func _on_shot_fired(id: int) -> void:
-	_play_by(id, &"shot_%s" % _match.state.players[id].weapon().id, GUN_LEVEL if id == _match.local_id() else 0.0, 0.04)
+	var gun: StringName = _match.state.players[id].weapon().id
+	_play_by(id, Shop.shot_sound(gun), GUN_LEVEL if id == _match.local_id() else 0.0, 0.04, Shop.WEAPONS[gun].get("pitch", 1.0))
 
 
 ## A shotgun reports every pellet, so hits wait for the end of the frame.

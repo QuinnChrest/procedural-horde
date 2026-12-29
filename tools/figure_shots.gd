@@ -117,10 +117,10 @@ func _players() -> void:
 		_stage.add_child(figure)
 		row.append(figure)
 	var names := Shop.WEAPONS.keys()
-	for half in 2:
+	for page in names.size() / 4:
 		var guns: Array[GunModel] = []
 		for i in 4:
-			var gun := GunModel.create(names[half * 4 + i])
+			var gun := GunModel.create(names[page * 4 + i])
 			gun.position = Figure.gun_rest(gun.handling, 0.0)
 			row[i].add_child(gun)
 			guns.append(gun)
@@ -130,14 +130,14 @@ func _players() -> void:
 				row[i]._pace = Vector3(0, 0, -2.0) if view[0] == "right" else Vector3.ZERO
 				row[i]._stride = i * 0.25
 				row[i].aim(0.0, guns[i], 0.0)
-			await _shoot("players_%s_%d" % [view[0], half + 1])
+			await _shoot("players_%s_%d" % [view[0], page + 1])
 		for progress: float in [0.15, 0.4, 0.8]:
 			for i in 4:
 				row[i].rotation.y = PI - 0.6
 				guns[i].reloading = progress
 				guns[i]._process(0.0)
 				row[i].aim(0.0, guns[i], 0.0)
-			await _shoot("players_reload_%d_%d" % [roundi(progress * 100), half + 1])
+			await _shoot("players_reload_%d_%d" % [roundi(progress * 100), page + 1])
 		for gun in guns:
 			gun.free()
 	_stage.free()

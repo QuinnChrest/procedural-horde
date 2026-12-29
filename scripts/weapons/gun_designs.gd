@@ -1,9 +1,10 @@
 class_name GunDesigns
 extends RefCounted
-## The eight guns, piece by piece. See GunShaper for how pieces are placed.
+## How every gun is held, and the first eight piece by piece. MoreGunDesigns draws the
+## rest. See GunShaper for how pieces are placed.
 ##
-## Each is based on the kind of gun its shot was recorded from, then pushed towards
-## its name, so all eight can be told apart by outline alone.
+## Each of the eight is based on the kind of gun its shot was recorded from, then pushed
+## towards its name. Every gun must be told apart by outline alone.
 
 ## How each gun is held and how it moves. Rules and numbers that matter to play
 ## are in Shop; nothing here changes how a gun shoots.
@@ -69,6 +70,106 @@ const HANDLING := {
 		grip = {at = Vector3(0, -0.055, 0.036), slant = 0.28, width = 0.036, depth = 0.052},
 		support = {at = Vector3(0, -0.035, -0.34), slant = 0.08, yaw = -0.4, drop = 0.1, width = 0.034, depth = 0.034},
 		fetch = {at = Vector3(0, -0.045, -0.15), yaw = -0.05, kind = &"cradle", width = 0.156, depth = 0.156}},
+	&"snub": {hold = Vector3(0.15, -0.15, -0.413), pistol = true, kick = 0.045, climb = 0.16, flash = 0.2,
+		cycle = {part = &"hammer", turn = Vector3(0.9, 0, 0), wait = 0.05, time = 0.14},
+		spin = {part = &"cylinder", turn = Vector3(0, 0, TAU / 5)},
+		reload = {part = &"cylinder", move = Vector3(-0.048, -0.01, 0), times = 1, tilt = Vector3(0.51, 0.31, 0.24)},
+		grip = {at = Vector3(0, -0.044, 0.042), slant = 0.38, width = 0.036, depth = 0.046},
+		support = {at = Vector3(0, -0.06, 0.038), slant = 0.38, kind = &"over", width = 0.08, depth = 0.082},
+		fetch = {at = Vector3(0, 0.033, -0.045), kind = &"cradle", width = 0.054, depth = 0.054}},
+	&"varmint": {hold = Vector3(0.15, -0.18, -0.3), kick = 0.06, climb = 0.08, flash = 0.24,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.075), turn = Vector3(0, 0, 0.9), wait = 0.16, time = 0.46},
+		reload = {part = &"mag", move = Vector3(0, -0.11, 0.03), times = 1, tilt = Vector3(0.3, 0.2, -0.5)},
+		grip = {at = Vector3(0, -0.01, 0.06), slant = 0.5, drop = 0.95, width = 0.04, depth = 0.064},
+		support = {at = Vector3(0, 0.03, -0.36), kind = &"cradle", width = 0.044, depth = 0.044},
+		fetch = {at = Vector3(0, -0.008, -0.14), yaw = -0.4, kind = &"cradle", width = 0.03, depth = 0.044}},
+	&"coach": {hold = Vector3(0.15, -0.18, -0.32), kick = 0.08, climb = 0.13, flash = 0.36,
+		cycle = {part = &"hammer", turn = Vector3(0.8, 0, 0), wait = 0.05, time = 0.18},
+		reload = {part = &"barrels", turn = Vector3(-0.5, 0, 0), times = 1, tilt = Vector3(0.25, 0.15, -0.2)},
+		grip = {at = Vector3(0, -0.01, 0.06), slant = 0.5, drop = 0.95, width = 0.04, depth = 0.064},
+		support = {at = Vector3(0, 0.03, -0.26), kind = &"cradle", width = 0.054, depth = 0.054},
+		fetch = {at = Vector3(0, 0.03, -0.26), kind = &"cradle", width = 0.054, depth = 0.054}},
+	&"plinker": {hold = Vector3(0.15, -0.185, -0.32), kick = 0.012, climb = 0.02, flash = 0.13,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.035), time = 0.09},
+		reload = {part = &"mag", move = Vector3(-0.04, -0.15, -0.1), turn = Vector3(-0.9, 0, 0), times = 1, tilt = Vector3(0.2, 0.2, -0.45)},
+		grip = {at = Vector3(0, -0.045, 0.038), slant = 0.35, width = 0.031, depth = 0.052},
+		support = {at = Vector3(0, 0.035, -0.31), kind = &"cradle", width = 0.042, depth = 0.04},
+		fetch = {at = Vector3(0, -0.1, -0.135), slant = -0.2, width = 0.018, depth = 0.056}},
+	&"stutter": {hold = Vector3(0.15, -0.15, -0.42), pistol = true, kick = 0.014, climb = 0.022, flash = 0.18,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.05), time = 0.07},
+		reload = {part = &"mag", move = Vector3(0, -0.24, 0.06), times = 1, tilt = Vector3(0.25, 0.25, -0.35)},
+		grip = {at = Vector3(0, -0.036, 0.034), slant = 0.3, width = 0.034, depth = 0.048},
+		support = {at = Vector3(0, -0.052, 0.03), slant = 0.3, kind = &"over", width = 0.078, depth = 0.084},
+		fetch = {at = Vector3(0, -0.12, 0.052), slant = 0.3, width = 0.024, depth = 0.04}},
+	&"soldier": {hold = Vector3(0.15, -0.18, -0.3), kick = 0.045, climb = 0.05, flash = 0.26,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.055), time = 0.12},
+		reload = {part = &"mag", move = Vector3(0, -0.11, 0.03), times = 1, tilt = Vector3(0.3, 0.2, -0.5)},
+		grip = {at = Vector3(0, -0.01, 0.06), slant = 0.5, drop = 0.95, width = 0.044, depth = 0.064},
+		support = {at = Vector3(0, 0.036, -0.4), kind = &"cradle", width = 0.052, depth = 0.054},
+		fetch = {at = Vector3(0, -0.008, -0.14), yaw = -0.4, kind = &"cradle", width = 0.03, depth = 0.044}},
+	&"turnstile": {hold = Vector3(0.15, -0.18, -0.32), kick = 0.06, climb = 0.09, flash = 0.3,
+		cycle = {part = &"hammer", turn = Vector3(0.8, 0, 0), wait = 0.06, time = 0.2},
+		spin = {part = &"cylinder", turn = Vector3(0, 0, TAU / 6)},
+		reload = {part = &"cylinder", move = Vector3(-0.072, -0.02, 0), times = 1, tilt = Vector3(0.35, 0.2, 0.2)},
+		grip = {at = Vector3(0, -0.01, 0.06), slant = 0.5, drop = 0.95, width = 0.04, depth = 0.064},
+		support = {at = Vector3(0, 0.044, -0.35), kind = &"cradle", width = 0.044, depth = 0.044},
+		fetch = {at = Vector3(0, 0.047, -0.134), kind = &"cradle", width = 0.078, depth = 0.078}},
+	&"typewriter": {hold = Vector3(0.15, -0.18, -0.33), kick = 0.014, climb = 0.012, flash = 0.2,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.06), time = 0.075},
+		spin = {part = &"mag", turn = Vector3(0, 0, TAU / 50)},
+		reload = {part = &"mag", move = Vector3(-0.1, -0.22, -0.06), turn = Vector3(-0.6, 0, 0), times = 1, tilt = Vector3(0.2, 0.2, -0.4)},
+		grip = {at = Vector3(0, -0.045, 0.036), slant = 0.28, width = 0.034, depth = 0.052},
+		support = {at = Vector3(0, -0.035, -0.34), slant = 0.0, yaw = -0.4, drop = 0.1, width = 0.034, depth = 0.04},
+		fetch = {at = Vector3(0, -0.055, -0.142), yaw = -0.05, kind = &"cradle", width = 0.156, depth = 0.156}},
+	&"corkscrew": {hold = Vector3(0.15, -0.17, -0.34), kick = 0.012, climb = 0.011, flash = 0.18,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.06), time = 0.07},
+		reload = {part = &"mag", move = Vector3(-0.03, -0.14, -0.04), turn = Vector3(-0.25, 0, 0), times = 1, tilt = Vector3(0.2, 0.2, -0.35)},
+		grip = {at = Vector3(0, -0.042, 0.03), slant = 0.28, width = 0.03, depth = 0.05},
+		support = {at = Vector3(0, -0.002, -0.27), kind = &"cradle", width = 0.064, depth = 0.064},
+		fetch = {at = Vector3(0, -0.002, -0.25), kind = &"cradle", width = 0.064, depth = 0.064}},
+	&"bullpup": {hold = Vector3(0.15, -0.185, -0.382), kick = 0.016, climb = 0.014, flash = 0.22,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.05), time = 0.08},
+		reload = {part = &"mag", move = Vector3(-0.108, -0.16, -0.118), turn = Vector3(-0.53, 0, 0), times = 1, tilt = Vector3(0.57, 0.04, -0.07)},
+		grip = {at = Vector3(0, -0.045, 0.038), slant = 0.35, width = 0.032, depth = 0.052},
+		support = {at = Vector3(0, 0.034, -0.22), kind = &"cradle", width = 0.05, depth = 0.062},
+		fetch = {at = Vector3(0, -0.084, 0.16), slant = -0.37, yaw = -1.045, drop = 0.1, width = 0.028, depth = 0.054}},
+	&"harvester": {hold = Vector3(0.15, -0.185, -0.32), kick = 0.024, climb = 0.02, flash = 0.25,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.06), time = 0.09},
+		reload = {part = &"mag", move = Vector3(-0.04, -0.15, -0.1), turn = Vector3(-0.9, 0, 0), times = 1, tilt = Vector3(0.2, 0.2, -0.45)},
+		grip = {at = Vector3(0, -0.045, 0.038), slant = 0.35, width = 0.032, depth = 0.052},
+		support = {at = Vector3(0, 0.036, -0.31), kind = &"cradle", width = 0.048, depth = 0.052},
+		fetch = {at = Vector3(0, -0.1, -0.135), slant = -0.2, width = 0.028, depth = 0.056}},
+	&"winter": {hold = Vector3(0.15, -0.185, -0.32), kick = 0.05, climb = 0.045, flash = 0.14,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.055), time = 0.11},
+		reload = {part = &"mag", move = Vector3(-0.04, -0.15, -0.1), turn = Vector3(-0.9, 0, 0), times = 1, tilt = Vector3(0.2, 0.2, -0.45)},
+		grip = {at = Vector3(0, -0.045, 0.038), slant = 0.35, width = 0.032, depth = 0.052},
+		support = {at = Vector3(0, 0.05, -0.34), kind = &"cradle", width = 0.062, depth = 0.062},
+		fetch = {at = Vector3(0, -0.1, -0.135), slant = -0.2, width = 0.028, depth = 0.056}},
+	&"goodbye": {hold = Vector3(0.17, -0.2, -0.3), kick = 0.13, climb = 0.16, flash = 0.5,
+		cycle = {part = &"bolt", move = Vector3(0, 0, 0.09), turn = Vector3(0, 0, 0.8), wait = 0.22, time = 0.55},
+		reload = {part = &"mag", move = Vector3(-0.04, -0.15, -0.1), turn = Vector3(-0.8, 0, 0), times = 1, tilt = Vector3(0.18, 0.15, -0.4)},
+		grip = {at = Vector3(0, -0.055, 0.035), slant = 0.28, width = 0.036, depth = 0.052},
+		support = {at = Vector3(0, 0.05, -0.34), kind = &"cradle", width = 0.064, depth = 0.064},
+		fetch = {at = Vector3(0, -0.09, -0.139), slant = -0.1, width = 0.038, depth = 0.09}},
+	&"grinder": {hold = Vector3(0.17, -0.21, -0.32), kick = 0.016, climb = 0.01, flash = 0.34,
+		cycle = {part = &"crank", turn = Vector3(-1.2, 0, 0), time = 0.075},
+		spin = {part = &"barrels", turn = Vector3(0, 0, TAU / 6)},
+		reload = {part = &"mag", move = Vector3(-0.17, -0.12, -0.1), turn = Vector3(-0.6, 0, 0), times = 1, tilt = Vector3(0.12, 0.1, -0.35)},
+		grip = {at = Vector3(0, -0.055, 0.035), slant = 0.28, width = 0.036, depth = 0.052},
+		support = {at = Vector3(0, -0.045, -0.34), slant = 0.08, yaw = -0.4, drop = 0.1, width = 0.034, depth = 0.034},
+		fetch = {at = Vector3(-0.055, -0.112, -0.155), yaw = 0.2, kind = &"cradle", width = 0.156, depth = 0.104}},
+	&"horsemen": {hold = Vector3(0.16, -0.19, -0.33), kick = 0.12, climb = 0.2, flash = 0.5,
+		cycle = {part = &"hammer", turn = Vector3(0.8, 0, 0), wait = 0.06, time = 0.2},
+		reload = {part = &"barrels", turn = Vector3(-0.5, 0, 0), times = 1, tilt = Vector3(0.25, 0.15, -0.2)},
+		grip = {at = Vector3(0, -0.01, 0.06), slant = 0.5, drop = 0.95, width = 0.046, depth = 0.064},
+		support = {at = Vector3(0, 0.032, -0.26), kind = &"cradle", width = 0.072, depth = 0.072},
+		fetch = {at = Vector3(0, 0.032, -0.26), kind = &"cradle", width = 0.072, depth = 0.072}},
+	&"goose": {hold = Vector3(0.15, -0.155, -0.4), pistol = true, kick = 0.075, climb = 0.28, flash = 0.32,
+		cycle = {part = &"slide", move = Vector3(0, 0, 0.045), time = 0.14},
+		reload = {part = &"mag", move = Vector3(0, -0.24, 0.06), times = 1, tilt = Vector3(0.25, 0.25, -0.35)},
+		grip = {at = Vector3(0, -0.036, 0.034), slant = 0.3, width = 0.037, depth = 0.048},
+		support = {at = Vector3(0, -0.052, 0.03), slant = 0.3, kind = &"over", width = 0.081, depth = 0.084},
+		fetch = {at = Vector3(0, -0.105, 0.047), slant = 0.3, width = 0.03, depth = 0.05}},
 }
 
 
@@ -91,6 +192,8 @@ static func draw(id: StringName) -> GunShaper:
 			_magnum(gun)
 		&"scatter":
 			_scatter(gun)
+		_:
+			MoreGunDesigns.draw(id, gun)
 	return gun
 
 

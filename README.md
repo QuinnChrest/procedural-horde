@@ -9,7 +9,7 @@ Built with Godot 4.8.
 - **Test co-op:** `bash tools/test_coop.sh` runs two real copies playing together, both controlled by bots, with a leaderboard server.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
 - **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, and one of each walk, to look at.
-- **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`.
+- **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`. Add `-- sheets`, `hands`, `map` or names of guns, such as `goose`, for only those.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `game` or `range` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans.
 
@@ -28,7 +28,7 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
 | `scripts/game/main.gd` | Menu, lobby, connection, and saving results |
 | `scripts/actors/` | Players and zombies. `outfits.gd` has the shapes of bodies and clothes, `figure.gd` how they stand and walk, `arms.gd` how arms reach and hold guns |
-| `scripts/weapons/` | The gun models: `gun_designs.gd` has their shapes and handling, `gun_finish.gd` their materials |
+| `scripts/weapons/` | The gun models: `gun_designs.gd` has the handling of all and the shapes of the first eight, `more_gun_designs.gd` the other shapes, `gun_finish.gd` their materials |
 | `scripts/dev/gun_range.gd` | The gun range, a hand-made place outside the map generator. `mirror.gd` is its mirror |
 | `scripts/audio/match_sounds.gd` | Turns events in a run into sound, on each peer |
 | `sounds/` | The sound files |
@@ -40,7 +40,7 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 - The day is UTC, and is fixed when a run starts. In co-op the host sends it.
 - Map code may only use the generator's own `_rng`. Global random functions would give players different maps.
 - Any change that alters maps must raise `MapGenerator.VERSION`. The golden test fails as a reminder.
-- Only the map is fixed. Spawns and the Lucky Coffin are random on every attempt.
+- Only the map is fixed, with the guns it sells and those its Lucky Coffin holds. Spawns and what the coffin gives you are random on every attempt.
 - Online, each player sends only their own run. Unsent runs are kept and retried.
 - Custom runs and bots never reach the leaderboards.
 
@@ -96,13 +96,18 @@ Hosting uses UDP port 24817. Friends outside your network need that port forward
 
 ## Guns
 
-Each gun is drawn in code from outlines and turned profiles, in `gun_designs.gd`. `HANDLING` there sets how it is
+There are 24 guns, but each map has only some of them, drawn from its seed. Its walls sell one from each list in
+`Shop.WALL_GUNS`: a cheap one by the spawn, then dearer ones as rooms get deeper. Its Lucky Coffin holds the last three of
+those and three from `Shop.COFFIN_GUNS`, which are never on a wall. Everyone starts with the Sidearm.
+
+Each gun is drawn in code from outlines and turned profiles, in `gun_designs.gd` and `more_gun_designs.gd`. `HANDLING` in the first sets how it is
 held, how hard it kicks and which parts move. None of that changes how a gun plays; its damage, spread and
 other numbers are in `shop.gd`. The same model appears in your hands, in a teammate's, on walls and over the
 Lucky Coffin.
 
-To add a gun: a row in `Shop.WEAPONS`, a row in `HANDLING` (which also says where both hands go), a function that draws it, and a `shot_` sound. The
-gun range and the tests pick it up from there. The range button is left out of exported release builds.
+To add a gun: a row in `Shop.WEAPONS`, its id in `WALL_GUNS` or `COFFIN_GUNS` (which alters maps, so raise `MapGenerator.VERSION`), a row in
+`HANDLING` in the same order (which also says where both hands go), a function that draws it, and a `shot_` sound. Instead of a sound of its
+own, a gun can borrow another's recording with `shot` and `pitch`, as 16 do. The gun range and the tests pick it up from there. The range button is left out of exported release builds.
 
 ## Characters
 

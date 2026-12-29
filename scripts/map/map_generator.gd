@@ -8,7 +8,7 @@ extends RefCounted
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 5
+const VERSION := 6
 
 ## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
 const THEMES: Array[StringName] = [&"farm", &"hospital", &"station"]
@@ -276,7 +276,24 @@ func _add_windows() -> bool:
 	return true
 
 
+## Draws which guns this map has. Returns the ones for its walls, by how deep they go.
+func _pick_guns() -> Dictionary[StringName, StringName]:
+	var guns: Dictionary[StringName, StringName] = {}
+	_layout.coffin.clear()
+	for depth: StringName in Shop.WALL_GUNS:
+		guns[depth] = _rng.pick(Shop.WALL_GUNS[depth])
+		if depth != &"start":
+			_layout.coffin.append(guns[depth])
+	# A copy, because constants cannot be shuffled.
+	var rare := Shop.COFFIN_GUNS.duplicate()
+	_rng.shuffle(rare)
+	for i in Shop.COFFIN_RARE:
+		_layout.coffin.append(rare[i])
+	return guns
+
+
 func _add_stations() -> bool:
+	var guns := _pick_guns()
 	var by_depth := []
 	var order := range(_layout.rooms.size())
 	_rng.shuffle(order)
@@ -284,10 +301,10 @@ func _add_stations() -> bool:
 		for room: int in order:
 			if _layout.depths[room] == depth:
 				by_depth.append(room)
-	var middle := [[&"ammo", &""], [&"weapon", &"smg"], [&"box", &""], [&"perk", &"tough"], [&"perk", &"quick"], [&"perk", &"swift"]]
+	var middle := [[&"ammo", &""], [&"weapon", guns[&"middle"]], [&"box", &""], [&"perk", &"tough"], [&"perk", &"quick"], [&"perk", &"swift"]]
 	_rng.shuffle(middle)
-	var goods := [[&"weapon", &"shotgun"]] + middle + [[&"weapon", &"rifle"]]
-	if not _place_station(_layout.start_room, &"weapon", &"carbine"):
+	var goods := [[&"weapon", guns[&"near"]]] + middle + [[&"weapon", guns[&"far"]]]
+	if not _place_station(_layout.start_room, &"weapon", guns[&"start"]):
 		return false
 	for i in goods.size():
 		# Spread evenly from the nearest room to the furthest.

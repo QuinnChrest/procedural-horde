@@ -9,7 +9,7 @@ const BUILDINGS := {
 }
 const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "5:c442671309be79d3ff4dad27693518d7757fe4dd36d8dfdc99cebbe41a3d632d"
+const GOLDEN := "6:b32931acb04ffee625299ae0c053e77890f59f4529fa70d3a4b08924b3cd9acd"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -101,6 +101,7 @@ func _problems(layout: MapLayout) -> Array[String]:
 		problems.append("starts outdoors")
 	if layout.attempts > 20:
 		problems.append("hard to generate: %d attempts" % layout.attempts)
+	problems.append_array(_gun_problems(layout))
 	if layout.stations.size() != 9:
 		problems.append("missing stations")
 	for station in layout.stations:
@@ -123,6 +124,27 @@ func _problems(layout: MapLayout) -> Array[String]:
 			problems.append("zombies would spawn indoors")
 		if nav.find_path(window.spawn, layout.spawn_cell).is_empty():
 			problems.append("window leads nowhere")
+	return problems
+
+
+## One gun of each kind on the walls, with the cheapest by the spawn, and a mix in the coffin.
+func _gun_problems(layout: MapLayout) -> Array[String]:
+	var problems: Array[String] = []
+	var walls := layout.stations.filter(func(s: Dictionary) -> bool: return s.kind == &"weapon")
+	for depth: StringName in Shop.WALL_GUNS:
+		var found := walls.filter(func(s: Dictionary) -> bool: return s.item in Shop.WALL_GUNS[depth])
+		if found.size() != 1:
+			problems.append("%d %s guns" % [found.size(), depth])
+		elif (found[0].room == layout.start_room) != (depth == &"start"):
+			problems.append("the %s gun is in the wrong place" % depth)
+		elif layout.coffin.has(found[0].item) == (depth == &"start"):
+			problems.append("the coffin is wrong about the %s gun" % depth)
+	var rare := {}
+	for item in layout.coffin:
+		if item in Shop.COFFIN_GUNS:
+			rare[item] = true
+	if rare.size() != Shop.COFFIN_RARE or layout.coffin.size() != Shop.COFFIN_RARE + Shop.WALL_GUNS.size() - 1:
+		problems.append("wrong guns in the coffin")
 	return problems
 
 
@@ -172,6 +194,18 @@ func _plot_problems(layout: MapLayout) -> Array[String]:
 
 func _is_joined(layout: MapLayout, a: int, b: int) -> bool:
 	return (layout.doors + layout.doorways).any(func(door: Dictionary) -> bool: return door.rooms.has(a) and door.rooms.has(b))
+
+
+func test_every_gun_comes_up_on_some_map() -> void:
+	var seen := {Shop.START_WEAPON: true}
+	for map_seed in 200:
+		var layout := MapGenerator.generate(map_seed)
+		for station in layout.stations:
+			if station.kind == &"weapon":
+				seen[station.item] = true
+		for item in layout.coffin:
+			seen[item] = true
+	assert_true(seen.has_all(Shop.WEAPONS.keys()))
 
 
 func test_every_plot_comes_up() -> void:

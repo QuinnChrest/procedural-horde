@@ -150,7 +150,7 @@ func test_every_gun_can_be_picked_up_fired_and_reloaded() -> void:
 		game.request(&"reload")
 		await wait_until(func() -> bool: return rules.action.is_empty(), stats.reload + 1.0)
 		assert_eq(rules.weapon().mag, stats.mag, "%s reloads with nothing in reserve" % station.item)
-		assert_has(heard, StringName("shot_%s" % station.item))
+		assert_has(heard, Shop.shot_sound(station.item))
 		assert_has(heard, &"reload_end")
 	assert_eq(rules.points, PlayerState.START_POINTS, "guns are free")
 

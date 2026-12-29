@@ -91,7 +91,7 @@ func _ready() -> void:
 		game.state.door_opened.emit(i)
 	for i in game.layout.stations.size():
 		var station := game.layout.stations[i]
-		if station.kind == &"box" or station.item == &"smg":
+		if station.kind == &"box" or station.item in Shop.WALL_GUNS[&"middle"]:
 			_stand(player, station.cell - station.wall_dir, MapLayout.cell_center(station.cell) + Vector3.UP * 1.3)
 			await _shoot("5_%s" % station.kind)
 	var yard := game.layout.rooms[0]

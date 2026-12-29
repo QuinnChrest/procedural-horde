@@ -3,13 +3,15 @@ extends MapBuilder
 ## A hand-made place to look at the characters, and to shoot every gun. No rounds, and
 ## nothing costs anything. It is not a generated map and has no seed.
 ##
-## Guns stand in a row on turning displays. Past them are targets at set distances.
+## Guns stand in two rows on turning displays. Past them are targets at set distances.
 ## Beside the start are a mirror and one zombie in each outfit. They are only models: they
 ## swing at anyone close, but never hurt or die. Behind the start,
 ## one of each walk goes up at the pace of round 1 and comes back at that of round 10.
 
 const ROOM := Rect2i(1, 1, 12, 32)
-const STAND_ROW := 27
+## The rows of stands, furthest from the start first, and how many guns stand in each.
+const STAND_ROWS: Array[int] = [24, 27]
+const ROW_LENGTH := 12
 const SPAWN := Vector2i(6, 30)
 const STAND_HEIGHT := 0.95
 const DISPLAY_HEIGHT := 1.35
@@ -59,10 +61,12 @@ static func plan() -> MapLayout:
 		for dir in MapLayout.DIRS:
 			if layout.room_at(cell + dir) == MapLayout.OUTSIDE:
 				layout.edges[MapLayout.edge_between(cell, cell + dir)] = MapLayout.Edge.WALL
-	var column := ROOM.position.x + (ROOM.size.x - Shop.WEAPONS.size()) / 2
-	for id: StringName in Shop.WEAPONS:
-		layout.stations.append({kind = &"weapon", item = id, cell = Vector2i(column, STAND_ROW), wall_dir = Vector2i.UP, room = 0})
-		column += 1
+	var ids := Shop.WEAPONS.keys()
+	assert(ids.size() <= STAND_ROWS.size() * ROW_LENGTH, "The range needs another row")
+	for i in ids.size():
+		# The first guns are in the row nearest the start.
+		var row := STAND_ROWS[STAND_ROWS.size() - 1 - i / ROW_LENGTH]
+		layout.stations.append({kind = &"weapon", item = ids[i], cell = Vector2i(ROOM.position.x + i % ROW_LENGTH, row), wall_dir = Vector2i.UP, room = 0})
 	return layout
 
 
@@ -105,7 +109,7 @@ func setup(state: GameState) -> void:
 		_wall(Vector3(size.x, WALL_HEIGHT, THICK), middle + Vector3.BACK * side * size.z / 2)
 	for i in _layout.stations.size():
 		_build_stand(i)
-	var line := (STAND_ROW - 1) * MapLayout.CELL
+	var line := (STAND_ROWS[0] - 1) * MapLayout.CELL
 	Shapes.box(self, Vector3(size.x - 0.4, 0.01, 0.1), Vector3(middle.x, 0.005, line), Color(0.9, 0.75, 0.1))
 	for i in DISTANCES.size():
 		_build_targets(middle.x, line, DISTANCES[i], i)
