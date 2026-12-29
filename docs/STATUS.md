@@ -11,6 +11,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Rounds, eight weapons, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
+- Zombies dig themselves out of the ground, in earth, snow or tarmac, and climb over window sills one at a time
 - Downing and reviving; co-op for up to four over the network
 - Local leaderboards, and an online server that is ready to host
 - Footsteps for players and zombies that change with the floor: dirt, grass, straw, snow, wood, tile, concrete and metal
@@ -35,6 +36,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | Character models, hands, zombie walks and swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
+| Zombies digging out and climbing in | Automatic tests, and screenshots of all three themes. Digging out delays each zombie by 1.4 seconds; climbing takes as long as before. **Not** yet judged by a person |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
 | Co-op difficulty | Nobody yet |
 | Settings and ultrawide | Automatic tests, and screenshots at 16:9, 21:9 and 32:9. **Not** yet judged by a person |
@@ -80,7 +82,7 @@ Suggestions, not decisions. Roughly in order of value:
 | What all themes share | `scripts/map/map_plan.gd`, `scripts/map/map_look.gd` |
 | How zombies and players behave | `scripts/actors/zombie.gd`, `player.gd` |
 | Bodies, clothes, colours | `scripts/actors/outfits.gd` |
-| How characters stand, walk and swing | `scripts/actors/figure.gd` |
+| How characters stand, walk, swing, climb and dig themselves out | `scripts/actors/figure.gd` |
 | Where hands hold each gun | `grip`, `support` and `fetch` in `scripts/weapons/gun_designs.gd` |
 | Settings, and what they start at | `scripts/game/view_settings.gd`, `scripts/ui/settings_list.gd` |
 | How the crosshair is drawn, and what it starts as | `scripts/ui/crosshair.gd` |

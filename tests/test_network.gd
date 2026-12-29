@@ -79,6 +79,8 @@ func test_client_sees_zombies_move_and_can_kill_them() -> void:
 	await wait_seconds(0.3)
 	assert_eq(client.zombies.size(), 1)
 	var copy := client.zombies[zombie.zombie_id]
+	assert_true(copy.is_rising() and zombie.is_rising(), "comes out of the ground on both sides")
+	await wait_until(func() -> bool: return not copy.is_rising() and not zombie.is_rising(), 3.0)
 	var from := copy.global_position
 	await wait_seconds(1.5)
 	assert_gt(from.distance_to(copy.global_position), 0.5)

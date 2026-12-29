@@ -161,6 +161,11 @@ func _build_sky() -> void:
 	_map.add_child(moon)
 
 
+## What zombies throw up as they dig themselves out.
+func soil() -> Material:
+	return _ground((_palette.ground as Color).darkened(0.12))
+
+
 func _ground(color: Color) -> Material:
 	return Patterns.material(&"soil", color)
 

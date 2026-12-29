@@ -35,6 +35,17 @@ var _time := 0.0
 var _turn := INF
 ## Where the hands last reached for, left first.
 var _reached: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+## Which way each elbow points, and how far its hand is rolled inwards.
+var _elbows: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
+var _rolls: Array[float] = [0.0, 0.0]
+## Where the feet last stood, left first.
+var _footing: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+## The special pose on top of walking, how much of it shows, and the walk beneath it.
+var _pose := {}
+var _posed := 0.0
+var _plain := {}
+## Metres it still stands in the ground.
+var _sunk := 0.0
 
 
 static func create(outfit: Dictionary, size := 1.0) -> Figure:
@@ -109,7 +120,8 @@ func _stand(hips: Transform3D, lift: float, drag := 0.0, wide := 0.0) -> void:
 		_pieces["thigh" + end].transform = leg[0]
 		_pieces["shin" + end].transform = leg[1]
 		var tip := (foot.y - Outfits.ANKLE) * -2.2 * signf(foot.z - root.z)
-		_pieces["foot" + end].transform = Transform3D(Basis.from_euler(Vector3(clampf(tip, -0.7, 0.5), -0.12 * way - 0.6 * dragged, 0)), foot)
+		_footing[side] = Transform3D(Basis.from_euler(Vector3(clampf(tip, -0.7, 0.5), -0.12 * way - 0.6 * dragged, 0)), foot)
+		_pieces["foot" + end].transform = _footing[side]
 
 
 func _shoulder(chest: Transform3D, side: int) -> Vector3:
@@ -145,6 +157,9 @@ const SWING_ENDS := Zombie.WINDUP + 0.45
 func shamble(delta: float, habit: int, near: float, swing := -1.0, arm := Arms.RIGHT) -> void:
 	var gait := GAITS[posmod(habit, GAITS.size())]
 	_step = gait.step
+	_posed = 0.0
+	_sunk = 0.0
+	_frame.position.y = 0.0
 	_follow(delta)
 	var beat := _stride * TAU
 	var moving := clampf(_pace.length() / 0.6, 0.0, 1.0)
@@ -200,7 +215,9 @@ func shamble(delta: float, habit: int, near: float, swing := -1.0, arm := Arms.R
 			out = out.lerp(Vector3(0.18 * way, 1.2, -0.55), raised)
 			out = out.lerp(Vector3(0.26 * way, 1.05, -0.22), lunge)
 		_reached[side] = out
-		arms.reach(side, shoulder, out, elbow, idle * 1.75)
+		_elbows[side] = elbow
+		_rolls[side] = idle * 1.75
+		arms.reach(side, shoulder, out, elbow, _rolls[side])
 
 
 ## Speeds up all the way, like a blow. smoothstep would slow down before it lands.
@@ -218,8 +235,121 @@ static func _arc(shoulder: Vector3, from: Vector3, to: Vector3, amount: float) -
 	return shoulder + a.normalized().slerp(b.normalized(), amount) * lerpf(a.length(), b.length(), amount)
 
 
+# --- Climbing in and out of the ground ---
+
+## Each moment of a climb through a window, by metres past it. The lists are:
+## hips: height, distance back and tilt; chest: tilt; hands: height and how far ahead;
+## near and far: the first and second foot over, by height, distance back and tilt. Hands
+## and feet with a third or fourth number of 1 are measured from the window, to hold its sill.
+const CLIMB: Array[Dictionary] = [
+	{at = -0.5, hips = Vector3(0.88, 0.12, -0.15), chest = -0.4, hands = Vector3(0.74, 0.0, 1.0), near = Vector3(0.08, 0.05, 0.0), far = Vector3(0.08, 0.12, 0.0)},
+	{at = -0.32, hips = Vector3(0.95, 0.14, -0.3), chest = -0.75, hands = Vector3(0.74, -0.02, 1.0), near = Vector3(0.62, 0.0, 0.2), far = Vector3(0.1, 0.2, -0.3)},
+	{at = -0.12, hips = Vector3(1.1, 0.12, -0.5), chest = -1.1, hands = Vector3(0.74, -0.04, 1.0), near = Vector3(0.8, -0.12, 0.1), far = Vector3(0.24, 0.45, -0.8)},
+	{at = 0.06, hips = Vector3(1.12, 0.06, -0.5), chest = -1.2, hands = Vector3(0.62, -0.62, 0.0), near = Vector3(0.45, -0.3, 0.1), far = Vector3(0.8, 0.5, -1.2)},
+	{at = 0.24, hips = Vector3(0.92, 0.04, -0.35), chest = -1.0, hands = Vector3(0.5, -0.6, 0.0), near = Vector3(0.08, -0.16, 0.0), far = Vector3(0.82, 0.3, -0.8)},
+	{at = 0.42, hips = Vector3(0.82, 0.08, -0.2), chest = -0.7, hands = Vector3(0.7, -0.5, 0.0), near = Vector3(0.08, 0.02, 0.0), far = Vector3(0.3, 0.16, -0.5)},
+]
+## Deep enough to hide a figure with its arms up.
+const GRAVE := 1.95
+
+
+## Shows a climb over a window sill, after shamble. along is how many metres past the window
+## the figure is, and amount how much of the climb shows. habit picks which leg goes first.
+func climb(along: float, habit: int, amount: float) -> void:
+	var size := _frame.scale.x
+	var i := 0
+	while i < CLIMB.size() - 2 and CLIMB[i + 1].at < along:
+		i += 1
+	var a := CLIMB[i]
+	var b := CLIMB[i + 1]
+	var t := smoothstep(a.at, b.at, along)
+	var hips: Vector3 = a.hips.lerp(b.hips, t)
+	var hands: Vector3 = a.hands.lerp(b.hands, t)
+	var feet: Array[Vector3] = [a.near.lerp(b.near, t), a.far.lerp(b.far, t)]
+	if habit % 2 == 1:
+		feet.reverse()
+	var pose := {
+		hips = Transform3D(Basis(Vector3.RIGHT, hips.z), Vector3(0, hips.x, hips.y)),
+		chest = lerpf(a.chest, b.chest, t), hands = [], feet = [],
+	}
+	for side in 2:
+		var way := -1.0 if side == 0 else 1.0
+		pose.hands.append(Vector3(0.24 * way, hands.x, hands.y + hands.z * along / size))
+		pose.feet.append(Transform3D(Basis.from_euler(Vector3(feet[side].z, -0.12 * way, 0)), Vector3(0.13 * way, feet[side].x, feet[side].y)))
+	_show_pose(pose, amount)
+
+
+## Shows a figure digging itself out of the ground, after shamble. progress goes from 0,
+## all buried, to 1, standing. Hands come first, then push down to heave the body up.
+func rise(progress: float) -> void:
+	var size := _frame.scale.x
+	var depth := lerpf(GRAVE, 1.35, smoothstep(0.0, 0.22, progress))
+	depth = lerpf(depth, 0.62, smoothstep(0.28, 0.66, progress))
+	depth = lerpf(depth, 0.0, smoothstep(0.66, 0.97, progress))
+	_sunk = depth * size
+	_frame.position.y = -_sunk
+	var clawing := smoothstep(0.12, 0.3, progress)
+	var heave := sin(progress * TAU * 3.0)
+	var pose := {
+		hips = Transform3D(Basis(Vector3.RIGHT, -0.1), Vector3(0, 0.9, 0.06)),
+		chest = lerpf(-0.12, -0.6, clawing), hands = [], feet = [],
+	}
+	for side in 2:
+		var way := -1.0 if side == 0 else 1.0
+		var up := Vector3(0.2 * way, 1.9 + 0.05 * heave * way, -0.12)
+		# Flat on the ground beside the hole, which sinks past as the body comes up.
+		var down := Vector3(0.36 * way, depth + 0.06, -0.42 + 0.06 * heave * way)
+		pose.hands.append(up.lerp(down, clawing))
+		pose.feet.append(Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(0.12 * way, 0.14 + 0.1 * maxf(heave * way, 0.0), 0.1)))
+	_show_pose(pose, 1.0 - smoothstep(0.7, 1.0, progress))
+
+
+## Blends a special pose over the walk that shamble just showed.
+func _show_pose(pose: Dictionary, amount: float) -> void:
+	_plain = {hips = _pieces[&"hips"].transform, chest = _pieces[&"chest"].basis, head = head.basis, feet = _footing.duplicate(), hands = _reached.duplicate()}
+	_pose = pose
+	_posed = amount
+	_blend_pose(amount)
+
+
+func _blend_pose(amount: float) -> void:
+	var hips: Transform3D = _plain.hips.interpolate_with(_pose.hips, amount)
+	_pieces[&"hips"].transform = hips
+	var chest := Transform3D((_plain.chest as Basis).slerp(Basis(Vector3.RIGHT, _pose.chest), amount), hips * Vector3(0, WAIST, 0))
+	_pieces[&"chest"].transform = chest
+	# The neck can only bend back so far.
+	head.transform = Transform3D((_plain.head as Basis).slerp(Basis(Vector3.RIGHT, _pose.chest * 0.45), amount), chest * Vector3(0, NECK, 0))
+	for side in 2:
+		var way := -1.0 if side == 0 else 1.0
+		var end: String = ["_l", "_r"][side]
+		var root := hips * (HIP * Vector3(way, 1, 1))
+		var foot: Transform3D = _plain.feet[side].interpolate_with(_pose.feet[side], amount)
+		var leg := Arms.solve(root, foot.origin, Outfits.THIGH, Outfits.SHIN, Vector3(lerpf(0.12, 0.5, amount) * way, 0.25 * amount, -1))
+		_pieces["thigh" + end].transform = leg[0]
+		_pieces["shin" + end].transform = leg[1]
+		# A foot out of reach stays on its leg.
+		_footing[side] = Transform3D(foot.basis, leg[1] * Vector3(0, -Outfits.SHIN, 0))
+		_pieces["foot" + end].transform = _footing[side]
+		_reached[side] = (_plain.hands[side] as Vector3).lerp(_pose.hands[side], amount)
+		arms.reach(side, _shoulder(chest, side), _reached[side], _elbows[side].lerp(Vector3(0.9 * way, 0.1, 0.4), amount), _rolls[side] * (1.0 - amount))
+
+
+## The middle of the head, in this node's space.
+func head_middle() -> Vector3:
+	return _frame.transform * (head.transform * head.mesh.get_aabb().get_center())
+
+
+## A line up through the body to the middle of its head, in this node's space.
+func spine() -> Vector3:
+	var feet := _frame.transform * ((_footing[0].origin + _footing[1].origin) / 2.0)
+	return (head_middle() - feet).normalized()
+
+
 ## Lets the arms drop to the ground as a dead zombie falls on its back, from 0 to 1.
 func go_limp(amount: float) -> void:
+	_frame.position.y = -_sunk * (1.0 - amount)
+	if _posed > 0.0:
+		_blend_pose(_posed * (1.0 - amount))
 	var chest := _pieces[&"chest"].transform
 	for side in 2:
 		var way := -1.0 if side == Arms.LEFT else 1.0

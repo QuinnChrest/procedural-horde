@@ -115,11 +115,17 @@ the same one, and each player has their own jacket and cap colour, on teammates 
   leg and one that staggers. The zombie's id picks, and it changes nothing about speed or damage.
 - Walking follows how far a figure really moves, so it needs no network messages. A zombie's swing is sent along
   with its position, and lands at `Zombie.WINDUP`, when the host deals the damage.
+- Zombies dig themselves out of the ground where they spawn (`Figure.rise`, `burrow.gd`), for `Zombie.RISE_TIME`.
+  They can be shot meanwhile. `Zombie.place` puts one straight on its feet, which tests rely on.
+- They climb through an open window one at a time. Between `FRAME_FROM` and `FRAME_TO` nothing may turn or push
+  them, or they would catch on the posts. The climb (`Figure.CLIMB`) is posed from where the zombie is, not from
+  a clock, so it needs no network messages and changes no speeds.
 - Hands are shaped so the forearm comes from where a real one would, and the tests fail if any wrist bends further
   than about 45 degrees forwards or back, or 40 sideways, on any gun, while firing
   or at any point in a reload.
 - A zombie's head must stay above `Zombie.HEAD_HEIGHT` and inside its capsule in every pose, or shots at it
-  would miss or not count as headshots. `test_figures.gd` checks this, and that hands stay on every gun.
+  would miss or not count as headshots. While it climbs or digs, the capsule leans with the body instead.
+  `test_figures.gd` and `test_windows.gd` check this, and that hands stay on every gun.
 
 ## Sounds
 

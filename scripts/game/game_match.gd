@@ -18,6 +18,7 @@ signal shot_fired(id: int)
 signal trigger_clicked
 signal swung
 signal zombie_killed(at: Vector3)
+signal zombie_rose(at: Vector3)
 
 const SNAPSHOT_INTERVAL := 0.05
 const CLOCK_INTERVAL := 0.5
@@ -179,6 +180,35 @@ func window_near(point: Vector3) -> int:
 	return -1
 
 
+## Where a point is from a window: x is metres past it, going in, and y metres to one side.
+func window_offset(id: int, point: Vector3) -> Vector2:
+	var window := layout.windows[id]
+	var inward: Vector2i = window.inside - window.outside
+	var offset := point - MapLayout.edge_center(window.edge)
+	return Vector2(offset.x * inward.x + offset.z * inward.y, offset.z * inward.x - offset.x * inward.y)
+
+
+## Id of the open window whose frame a body at this point is in, or -1.
+func frame_at(point: Vector3) -> int:
+	for id in layout.windows.size():
+		var offset := window_offset(id, point)
+		if offset.x > Zombie.FRAME_FROM and offset.x < Zombie.FRAME_TO and absf(offset.y) < 0.65:
+			return id if state.windows[id] == 0 else -1
+	return -1
+
+
+## True when another zombie is just ahead in this window, so there is no room yet.
+func is_frame_taken(id: int, zombie: Zombie) -> bool:
+	var along := window_offset(id, zombie.global_position).x
+	for other: Zombie in zombies.values():
+		if other == zombie or other.frame != id:
+			continue
+		var ahead := window_offset(id, other.global_position).x - along
+		if ahead < Zombie.FRAME_GAP and (ahead > 0.0 or (ahead == 0.0 and other.zombie_id < zombie.zombie_id)):
+			return true
+	return false
+
+
 func _is_window_obstructed(id: int) -> bool:
 	# Zombies outside cannot pass while boards remain, so repairs can continue.
 	if state.windows[id] > 0:
@@ -291,7 +321,7 @@ func spawn_zombie(window: int) -> Zombie:
 
 func relocate(zombie: Zombie) -> void:
 	relocations += 1
-	zombie.place(_window_spawn(_pick_window()))
+	_rise_zombie.rpc(zombie.zombie_id, _window_spawn(_pick_window()))
 
 
 func _damage_zombie(id: int, zombie: Zombie, amount: float, headshot: bool, melee: bool) -> void:
@@ -354,7 +384,7 @@ func _trace(player: Player, direction: Vector3, reach: float, hits: Array) -> Ve
 		return query.to
 	if hit.collider is Zombie:
 		var zombie: Zombie = hit.collider
-		hits.append([zombie.zombie_id, hit.position.y - zombie._body.global_position.y > Zombie.HEAD_HEIGHT])
+		hits.append([zombie.zombie_id, zombie.is_head(hit.position)])
 	return hit.position
 
 
@@ -498,7 +528,22 @@ func _add_zombie(id: int, at: Vector3) -> void:
 	zombie.setup(self, id)
 	zombies[id] = zombie
 	add_child(zombie)
-	zombie.place(at)
+	_rise_zombie(id, at)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rise_zombie(id: int, at: Vector3) -> void:
+	var zombie: Zombie = zombies.get(id)
+	if zombie == null:
+		return
+	var nearest := Vector3.INF
+	for window in layout.windows:
+		var center := MapLayout.edge_center(window.edge)
+		if at.distance_squared_to(center) < at.distance_squared_to(nearest):
+			nearest = center
+	zombie.rise_from(at, nearest)
+	add_child(Burrow.create(at, builder.soil(), Zombie.RISE_TIME))
+	zombie_rose.emit(at)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -508,6 +553,8 @@ func _kill_zombie(id: int) -> void:
 		return
 	zombies.erase(id)
 	var from := zombie.global_transform
+	var is_buried := zombie.is_buried()
+	var past := window_offset(zombie.frame, from.origin).x if zombie.frame != -1 else -1.0
 	zombie_killed.emit(from.origin)
 	var body := zombie.release_body()
 	zombie.queue_free()
@@ -515,7 +562,13 @@ func _kill_zombie(id: int) -> void:
 	body.global_transform = from
 	body.reset_physics_interpolation()
 	var tween := body.create_tween()
-	tween.tween_property(body, ^"rotation:x", 1.5, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	if is_buried:
+		# Slumps back into its hole.
+		tween.tween_property(body, ^"position:y", -Figure.GRAVE, 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tween.tween_callback(body.queue_free)
+		return
+	# One already half through a window tumbles in on its face, not back through the wall.
+	tween.tween_property(body, ^"rotation:x", -1.5 if past > 0.0 else 1.5, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	# Rests on its back instead of halfway into the floor.
 	tween.parallel().tween_property(body, ^"position:y", 0.12, 0.35)
 	tween.parallel().tween_method(body.go_limp, 0.0, 1.0, 0.45)

@@ -63,6 +63,11 @@ func footing_at(at: Vector3) -> StringName:
 	return _look.footing_at(at) if _look != null else &"concrete"
 
 
+## What is dug up outside, where zombies come out of the ground.
+func soil() -> Material:
+	return _look.soil() if _look != null else Shapes.material(Color(0.25, 0.18, 0.12))
+
+
 func _build_edges() -> void:
 	var corners: Dictionary[Vector2i, Array] = {}
 	for edge in _layout.edges:
