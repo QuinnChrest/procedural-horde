@@ -38,6 +38,11 @@ func _station(kind: StringName, item: StringName = &"") -> int:
 	return -1
 
 
+## The gun sold by the spawn, which differs between maps.
+func _starter() -> int:
+	return state.layout.stations.find_custom(func(s: Dictionary) -> bool: return s.item in Shop.WALL_GUNS[&"start"])
+
+
 func test_rounds_get_harder() -> void:
 	for number in range(1, 60):
 		assert_gt(GameState.zombies_in_round(number + 1, 1), GameState.zombies_in_round(number, 1))
@@ -64,12 +69,13 @@ func test_spending_lowers_points_but_not_score() -> void:
 	state.score_hit(1, true, true, false)
 	assert_eq(player.earned, GameState.POINTS_HEADSHOT)
 	assert_eq(player.points, 600)
-	var carbine := _station(&"weapon", &"carbine")
-	_stand_at(1, &"station", carbine)
-	state.use_station(1, carbine)
-	assert_eq(player.points, 100)
+	var starter := _starter()
+	var item: StringName = state.layout.stations[starter].item
+	_stand_at(1, &"station", starter)
+	state.use_station(1, starter)
+	assert_eq(player.points, 600 - Shop.WEAPONS[item].price)
 	assert_eq(player.earned, GameState.POINTS_HEADSHOT)
-	assert_eq(player.weapon().id, &"carbine")
+	assert_eq(player.weapon().id, item)
 
 
 func test_cannot_buy_without_points_or_from_afar() -> void:
@@ -194,7 +200,7 @@ func test_box_offers_a_new_weapon_to_its_buyer_only() -> void:
 	state.use_station(1, box)
 	_advance(GameState.BOX_ROLL + 0.1)
 	var offered: StringName = state.box.weapon
-	assert_has(Shop.BOX_POOL, offered)
+	assert_has(state.layout.coffin, offered)
 	state.use_station(2, box)
 	assert_eq(state.players[2].points, 950)
 	assert_eq(state.players[2].weapons.size(), 1)

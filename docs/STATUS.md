@@ -8,7 +8,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Three map themes, each with four palettes: farm, hospital and polar station. Custom maps can be of a chosen type
 - Three kinds of farm, with L-shaped rooms, stalls, hedges and double doors: a great barn, a silo yard and a corn maze
 - Three kinds of hospital (courtyard, open ward, collapsed corridor) and of station (crashed plane, radar dome, containers)
-- Rounds, eight weapons, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
+- Rounds, 24 weapons of which each map has its own few, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
 - Zombies dig themselves out of the ground, in earth, snow or tarmac, and climb over window sills one at a time
@@ -35,6 +35,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. **Not** yet played or judged by a person |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
+| The 16 guns added after the first eight, and drawing guns per map | Automatic tests and screenshots. Their damage was set close to the first eight by arithmetic. **Not** yet played or judged by a person, nor their borrowed sounds |
 | Character models, hands, zombie walks and swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
 | Zombies digging out and climbing in | Automatic tests, and screenshots of all three themes. Digging out delays each zombie by 1.4 seconds; climbing takes as long as before. **Not** yet judged by a person |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
@@ -44,6 +45,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 ## Known gaps
 
+- 16 guns borrow the shots of the first eight, at another pitch
 - No music, and no sounds that belong to a theme, such as wind or a humming light
 - Zombies wear the same six outfits on every theme
 - Everything is made of simple shapes and textures drawn in code
@@ -73,7 +75,8 @@ Suggestions, not decisions. Roughly in order of value:
 | To change | Look in |
 |---|---|
 | Weapons, perks, prices | `scripts/rules/shop.gd` |
-| How guns look, sit in view, kick and move | `scripts/weapons/gun_designs.gd` |
+| Which guns a map can have | `WALL_GUNS` and `COFFIN_GUNS` in `scripts/rules/shop.gd` (raise `VERSION`) |
+| How guns look, sit in view, kick and move | `scripts/weapons/gun_designs.gd`, `more_gun_designs.gd` |
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
 | Size, rooms, names and furniture of a theme | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |

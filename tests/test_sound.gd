@@ -67,7 +67,7 @@ func test_every_sound_the_game_names_exists() -> void:
 	var pattern := RegEx.create_from_string('(?:play|play_at|_play_by)(?:\\.bind)?\\((?:id, )?&"(\\w+)"|&"(\\w+)" if|else &"(\\w+)"')
 	var wanted: Array = MatchSounds.TAKES.keys()
 	for weapon: StringName in Shop.WEAPONS:
-		wanted.append("shot_%s" % weapon)
+		wanted.append(String(Shop.shot_sound(weapon)))
 	for found in pattern.search_all(FileAccess.get_file_as_string("res://scripts/audio/match_sounds.gd")):
 		wanted.append(found.get_string(1) + found.get_string(2) + found.get_string(3))
 	assert_gt(wanted.size(), 30)

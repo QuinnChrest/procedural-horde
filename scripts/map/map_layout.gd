@@ -49,6 +49,8 @@ var doorways: Array[Dictionary] = []
 var windows: Array[Dictionary] = []
 ## Things to buy. Each: {kind, item, cell, wall_dir, room}. See Shop.
 var stations: Array[Dictionary] = []
+## The guns the Lucky Coffin can offer on this map.
+var coffin: Array[StringName] = []
 ## Things in the way. Each: {kind, cells}, with one or two cells in a row, or the
 ## whole square, row by row, for a big one.
 var props: Array[Dictionary] = []
@@ -208,4 +210,4 @@ func open_rooms(doors_open: Array) -> Dictionary[int, bool]:
 
 func fingerprint() -> String:
 	return var_to_str([title, theme, plot, look, size, rooms, annexes, kinds, building_of, buildings, front, fields, depths, start_room, spawn_cell, edges, doors,
-			doorways, windows, stations, props]).sha256_text()
+			doorways, windows, stations, coffin, props]).sha256_text()

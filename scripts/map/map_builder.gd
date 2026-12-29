@@ -213,7 +213,7 @@ func _build_station(id: int) -> void:
 	var sign_label := Shapes.label(node, sign_text, Vector3(0, maxf(bottom + size.y, 1.7) + 0.35, size.z + 0.05))
 	if station.kind == &"box":
 		_box_label = sign_label
-		for item in Shop.BOX_POOL:
+		for item in _layout.coffin:
 			var gun := GunModel.create(item)
 			gun.rotation.y = -PI / 2
 			gun.position = Vector3(0, size.y + 0.42, size.z / 2) - gun.basis * gun.bounds().get_center()

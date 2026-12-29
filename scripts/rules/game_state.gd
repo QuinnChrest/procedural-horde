@@ -471,7 +471,7 @@ func _tick_box(delta: float) -> void:
 	if box.time > 0.0:
 		return
 	if box.phase == Box.ROLLING and players.has(box.owner):
-		var options := Shop.BOX_POOL.filter(func(item: StringName) -> bool: return players[box.owner].weapon_slot(item) == -1)
+		var options := layout.coffin.filter(func(item: StringName) -> bool: return players[box.owner].weapon_slot(item) == -1)
 		box.weapon = options[rng.randi_range(0, options.size() - 1)]
 		box.phase = Box.OFFERING
 		box.time = BOX_OFFER
