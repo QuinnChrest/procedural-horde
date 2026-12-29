@@ -26,6 +26,17 @@ static func parse(text: String) -> int:
 	return from_text(text)
 
 
+## The next seed, from this one on, whose map has the theme. The search always goes
+## the same way, so friends who choose the same get the same map. An empty theme
+## changes nothing.
+static func with_theme(map_seed: int, theme: StringName) -> int:
+	if theme == &"":
+		return map_seed
+	while MapGenerator.theme_of(map_seed) != theme:
+		map_seed = (map_seed + 1) & MASK
+	return map_seed
+
+
 ## Written out here because the engine's own hash() may change between releases.
 static func from_text(text: String) -> int:
 	return _fnv1a(text) & MASK

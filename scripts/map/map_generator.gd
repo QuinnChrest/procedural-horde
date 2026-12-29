@@ -8,7 +8,7 @@ extends RefCounted
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 3
+const VERSION := 5
 
 ## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
 const THEMES: Array[StringName] = [&"farm", &"hospital", &"station"]
@@ -30,10 +30,19 @@ static func generate(map_seed: int) -> MapLayout:
 	return MapGenerator.new()._run(map_seed)
 
 
-func _run(map_seed: int) -> MapLayout:
+## The theme a seed gives, without drawing the map.
+static func theme_of(map_seed: int) -> StringName:
+	return MapGenerator.new()._pick_theme(map_seed)
+
+
+## Chosen once, so a theme that needs more drafts is not picked less often.
+func _pick_theme(map_seed: int) -> StringName:
 	_rng.seed = map_seed
-	# Chosen once, so a theme that needs more drafts is not picked less often.
-	var theme: StringName = _rng.pick(THEMES)
+	return _rng.pick(THEMES)
+
+
+func _run(map_seed: int) -> MapLayout:
+	var theme := _pick_theme(map_seed)
 	for attempt in MAX_ATTEMPTS:
 		_layout = MapLayout.new()
 		_layout.map_seed = map_seed
@@ -83,34 +92,41 @@ func _is_one_place() -> bool:
 ## Spots at the ends of a shared wall are left out, so doors never touch corners.
 func _links() -> Dictionary[Vector2i, Array]:
 	var links: Dictionary[Vector2i, Array] = {}
+	var blocked := _layout.blocked_cells()
 	for a in _layout.rooms.size():
 		for dir: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 			var along := Vector2i(dir.y, dir.x)
-			for cell in _side_cells(_layout.rooms[a], dir):
+			for cell in _side_cells(a, dir):
 				var b := _layout.room_at(cell + dir)
-				if b == MapLayout.OUTSIDE:
+				if b == MapLayout.OUTSIDE or blocked.has(cell) or blocked.has(cell + dir):
 					continue
 				var is_middle := true
 				for side: Vector2i in [along, -along]:
 					if _layout.room_at(cell + side) != a or _layout.room_at(cell + side + dir) != b:
 						is_middle = false
-				if is_middle:
+				if not is_middle:
+					continue
+				# Rooms that wrap round each other can meet both ways about.
+				if links.has(Vector2i(b, a)):
+					links[Vector2i(b, a)].append([cell + dir, -dir])
+				else:
 					links.get_or_add(Vector2i(a, b), []).append([cell, dir])
 	return links
 
 
-## Cells of rect lying along the side that faces dir.
-func _side_cells(rect: Rect2i, dir: Vector2i) -> Array[Vector2i]:
+## Cells of a room lying along the sides that face dir.
+func _side_cells(room: int, dir: Vector2i) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	for y in range(rect.position.y, rect.end.y):
-		for x in range(rect.position.x, rect.end.x):
-			if not rect.has_point(Vector2i(x, y) + dir):
-				cells.append(Vector2i(x, y))
+	for part in _layout.parts(room):
+		for y in range(part.position.y, part.end.y):
+			for x in range(part.position.x, part.end.x):
+				if _layout.room_at(Vector2i(x, y) + dir) != room:
+					cells.append(Vector2i(x, y))
 	return cells
 
 
 func _add_walls() -> void:
-	for room in _layout.rooms:
+	for room in _layout.rooms.size():
 		for dir in MapLayout.DIRS:
 			for cell in _side_cells(room, dir):
 				_layout.edges[MapLayout.edge_between(cell, cell + dir)] = MapLayout.Edge.WALL
@@ -126,7 +142,7 @@ func _choose_start() -> bool:
 	_layout.start_room = _rng.pick(options)
 	var room := _layout.rooms[_layout.start_room]
 	_layout.spawn_cell = room.position + room.size / 2
-	return true
+	return not _layout.blocked_cells().has(_layout.spawn_cell)
 
 
 ## Joins every room to the start with a random tree of doors, then adds extra
@@ -149,15 +165,16 @@ func _connect_rooms() -> bool:
 			if _layout.depths[other] == -1:
 				_layout.depths[other] = _layout.depths[room] + 1
 				frontier.append(other)
-				var is_free := room != _layout.start_room and _rng.chance(FREE_DOORWAY_CHANCE)
-				_add_door(pair, _rng.pick(links[pair]), is_free)
+				var is_free := room != _layout.start_room and (_plan.is_gap(room, other) or _rng.chance(FREE_DOORWAY_CHANCE))
+				_add_door(pair, links[pair], is_free)
 			elif not extras.has(pair) and not _is_joined(pair):
 				extras.append(pair)
 	if extras.is_empty():
 		return false
 	for i in extras.size():
-		if i == 0 or _rng.chance(EXTRA_DOOR_CHANCE):
-			_add_door(extras[i], _rng.pick(links[extras[i]]), false)
+		if i == 0 or _plan.must_join(extras[i].x, extras[i].y) or _rng.chance(EXTRA_DOOR_CHANCE):
+			var is_gap := _plan.is_gap(extras[i].x, extras[i].y) and not _layout.start_room in [extras[i].x, extras[i].y]
+			_add_door(extras[i], links[extras[i]], is_gap)
 	return true
 
 
@@ -168,23 +185,44 @@ func _is_joined(pair: Vector2i) -> bool:
 	return false
 
 
-func _add_door(pair: Vector2i, spot: Array, is_free: bool) -> void:
+func _add_door(pair: Vector2i, spots: Array, is_free: bool) -> void:
+	var roomy := []
+	if _plan.is_wide(pair.x, pair.y):
+		roomy = spots.filter(func(place: Array) -> bool: return _can_widen(place, spots))
+	var spot: Array = _rng.pick(spots if roomy.is_empty() else roomy)
 	var cell: Vector2i = spot[0]
 	var other: Vector2i = cell + spot[1]
 	var edge := MapLayout.edge_between(cell, other)
+	var edges: Array[Vector3i] = [edge]
+	if not roomy.is_empty():
+		var along := _along(spot[1])
+		edges.append(MapLayout.edge_between(cell + along, other + along))
+	for part in edges:
+		_layout.edges[part] = MapLayout.Edge.DOORWAY if is_free else MapLayout.Edge.DOOR
 	if is_free:
-		_layout.edges[edge] = MapLayout.Edge.DOORWAY
-		_layout.doorways.append({edge = edge, rooms = [pair.x, pair.y]})
+		_layout.doorways.append({edge = edge, edges = edges, rooms = [pair.x, pair.y]})
 		return
-	_layout.edges[edge] = MapLayout.Edge.DOOR
 	var depth := maxi(_layout.depths[pair.x], _layout.depths[pair.y])
 	var cost := 500 + 250 * clampi(depth, 1, 3)
-	_layout.doors.append({edge = edge, cells = [cell, other], rooms = [pair.x, pair.y], cost = cost})
+	_layout.doors.append({edge = edge, edges = edges, cells = [cell, other], rooms = [pair.x, pair.y], cost = cost})
+
+
+## True when the next place along the wall can hold the other half of a double
+## door, with nothing standing between the halves.
+func _can_widen(spot: Array, spots: Array) -> bool:
+	var along := _along(spot[1])
+	return spots.has([spot[0] + along, spot[1]]) \
+			and _layout.kind_between(spot[0], spot[0] + along) == MapLayout.Edge.OPEN \
+			and _layout.kind_between(spot[0] + spot[1], spot[0] + spot[1] + along) == MapLayout.Edge.OPEN
+
+
+func _along(dir: Vector2i) -> Vector2i:
+	return Vector2i(absi(dir.y), absi(dir.x))
 
 
 func _is_near_opening(cell: Vector2i) -> bool:
 	for dir in MapLayout.DIRS:
-		if _layout.kind_between(cell, cell + dir) > MapLayout.Edge.WALL:
+		if _layout.kind_between(cell, cell + dir) in [MapLayout.Edge.DOORWAY, MapLayout.Edge.DOOR, MapLayout.Edge.WINDOW]:
 			return true
 	return false
 
@@ -192,11 +230,15 @@ func _is_near_opening(cell: Vector2i) -> bool:
 ## Outer wall spots with open ground beyond, where zombies can gather.
 func _window_spots(room_index: int) -> Array:
 	var spots := []
-	var room := _layout.rooms[room_index]
+	var blocked := _layout.blocked_cells()
 	for dir in MapLayout.DIRS:
 		var along := Vector2i(dir.y, dir.x)
-		for cell in _side_cells(room, dir):
-			if not (room.has_point(cell + along) and room.has_point(cell - along)):
+		for cell in _side_cells(room_index, dir):
+			var is_middle := not blocked.has(cell)
+			for side: Vector2i in [along, -along]:
+				if _layout.room_at(cell + side) != room_index or _layout.room_at(cell + side + dir) == room_index:
+					is_middle = false
+			if not is_middle:
 				continue
 			var is_clear := true
 			for step in range(1, 4):
@@ -257,8 +299,12 @@ func _add_stations() -> bool:
 
 func _place_station(room: int, kind: StringName, item: StringName) -> bool:
 	var spots := []
+	var blocked := _layout.blocked_cells()
 	for dir in MapLayout.DIRS:
-		for cell in _side_cells(_layout.rooms[room], dir):
+		for cell in _side_cells(room, dir):
+			if _layout.room_at(cell - dir) != room or blocked.has(cell) or blocked.has(cell - dir) \
+					or _layout.kind_between(cell, cell - dir) != MapLayout.Edge.OPEN:
+				continue
 			if _layout.kind_between(cell, cell + dir) == MapLayout.Edge.WALL and cell != _layout.spawn_cell \
 					and not _layout.is_fence(MapLayout.edge_between(cell, cell + dir)) \
 					and not _is_near_opening(cell) and not _is_near_station(cell):
@@ -291,7 +337,7 @@ func _add_props() -> bool:
 		var room := _layout.rooms[i]
 		var kind := _layout.kinds[i]
 		var middle := _plan.centrepiece(kind)
-		if middle != &"" and not _place_prop(middle, [room.position + room.size / 2], room):
+		if middle != &"" and not _place_prop(middle, [room.position + room.size / 2], i):
 			return false
 		for n in _rng.randi_range(1, maxi(2, room.get_area() / 16)):
 			var cells: Array[Vector2i] = [Vector2i(
@@ -300,18 +346,18 @@ func _add_props() -> bool:
 			var prop: Array = _rng.pick(_plan.props_for(kind))
 			if prop[1] == 2:
 				cells.append(cells[0] + _rng.pick([Vector2i.RIGHT, Vector2i.DOWN]))
-			_place_prop(prop[0], cells, room)
+			_place_prop(prop[0], cells, i)
 	return _everything_reachable()
 
 
-func _place_prop(kind: StringName, cells: Array[Vector2i], room: Rect2i) -> bool:
+func _place_prop(kind: StringName, cells: Array[Vector2i], room: int) -> bool:
 	if not _has_clear_floor(cells, room):
 		return false
 	_layout.props.append({kind = kind, cells = cells})
 	return true
 
 
-func _has_clear_floor(cells: Array[Vector2i], room: Rect2i) -> bool:
+func _has_clear_floor(cells: Array[Vector2i], room: int) -> bool:
 	var blocked := _layout.blocked_cells()
 	for cell in cells:
 		if _is_near_station(cell):
@@ -319,7 +365,11 @@ func _has_clear_floor(cells: Array[Vector2i], room: Rect2i) -> bool:
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				var near := cell + Vector2i(x, y)
-				if not room.has_point(near) or blocked.has(near):
+				if _layout.room_at(near) != room or blocked.has(near):
+					return false
+				# Nor may a rail or an inner wall pass close by.
+				if (x < 1 and _layout.kind_between(near, near + Vector2i.RIGHT) != MapLayout.Edge.OPEN) \
+						or (y < 1 and _layout.kind_between(near, near + Vector2i.DOWN) != MapLayout.Edge.OPEN):
 					return false
 		if (cell - _layout.spawn_cell).length_squared() <= 2:
 			return false

@@ -11,7 +11,7 @@ Built with Godot 4.8.
 - **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, and one of each walk, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `game` or `range` for only those.
-- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme.
+- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
 
@@ -53,15 +53,28 @@ seed. Leave it empty for a random map. Words work too, and always give the same 
 - Custom runs never count for the leaderboards, even on today's seed. Only "Today's map" does.
 - A seed gives the same map only while `MapGenerator.VERSION` stays the same.
 
+To choose what you get, pick a type beside the seed box. The game then plays the next seed of that type, counting up
+from yours, and shows that one, so a friend who types it in gets the same map. Today's map cannot be chosen.
+
 ## Map themes
 
 Each seed picks one of three themes, all equally likely:
 
-- **Farm:** a fenced yard, with a farmhouse, a barn and a stable or coop around it.
-- **Hospital:** a long corridor with wards behind it, and an ambulance bay between two wings. Some have a walled garden.
-- **Station:** a polar research station. Two huts joined by a tunnel, with a landing pad and a generator, and sometimes a depot.
+- **Farm:** a fenced yard, with a farmhouse, a barn and a stable or coop around it. There are three kinds, or plots:
+  a great barn to run through from the yard to a paddock, a silo in the middle of the yard, or a maze cut through the corn.
+- **Hospital:** wards and corridors behind an ambulance bay. The plots are a courtyard with corridors in a ring round
+  it, an open ward cut into lanes by curtains, or a collapsed corridor with a way round through the rooms behind.
+- **Station:** a polar research station. Two huts joined by a tunnel, with a landing pad and a generator. The plots are
+  a crashed plane to run through, a radar dome to circle, or containers stacked into a maze.
 
 Open areas are rooms without a building, so the rules, doors, windows and pathfinding treat them the same.
+
+Rooms need not be rectangles. `rooms` has the main part of each and `annexes` the rest. A plan can also stand inner
+walls, low rails and tall hedges inside a room (in `edges`), and big set pieces (in `props`). The generator keeps
+doors, windows and goods clear of them. `map_plan.gd` has the shared pieces, such as nooks, lanes and double doors.
+
+Each theme has three plots, listed in its plan as `PLOTS`. To add one, write another `_draw_` function there, add its
+name, and say what it promises in `_plot_problems` in `test_map.gd`.
 
 To add a theme:
 

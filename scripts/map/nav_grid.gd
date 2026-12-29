@@ -32,8 +32,10 @@ func _init(layout: MapLayout) -> void:
 
 func open_door(id: int) -> void:
 	var door := _layout.doors[id]
-	_open_doors[door.edge] = true
-	connect_points(_id(door.cells[0]), _id(door.cells[1]))
+	for edge: Vector3i in door.edges:
+		_open_doors[edge] = true
+		var cells := MapLayout.edge_cells(edge)
+		connect_points(_id(cells[0]), _id(cells[1]))
 
 
 func find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:

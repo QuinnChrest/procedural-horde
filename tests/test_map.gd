@@ -4,12 +4,12 @@ extends GutTest
 const SEEDS := 2000
 ## Buildings that every map of a theme has, and how many.
 const BUILDINGS := {
-	&"farm": {&"house": 1, &"barn": 1}, &"hospital": {&"main": 1, &"wing": 2},
+	&"farm": {&"house": 1, &"barn": 1}, &"hospital": {&"main": 1},
 	&"station": {&"living": 1, &"science": 1, &"tunnel": 1, &"plant": 1},
 }
 const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "3:b3b215b5ea6e38debd345e0484d7327e7c6fb52a3b4aa119f8ebeb3cd5faf041"
+const GOLDEN := "5:c442671309be79d3ff4dad27693518d7757fe4dd36d8dfdc99cebbe41a3d632d"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -73,8 +73,30 @@ func _problems(layout: MapLayout) -> Array[String]:
 	if layout.kinds[0] != OPEN_AREA[layout.theme] or layout.building_of[0] != MapLayout.OUTSIDE:
 		problems.append("the main open area is not first")
 	for i in layout.rooms.size():
-		if layout.building_of[i] != MapLayout.OUTSIDE and not (layout.buildings[layout.building_of[i]].rect as Rect2i).encloses(layout.rooms[i]):
-			problems.append("room outside its building")
+		if layout.building_of[i] == MapLayout.OUTSIDE:
+			continue
+		var building := layout.buildings[layout.building_of[i]]
+		for part in layout.parts(i):
+			if not ([building.rect] + building.wings).any(func(rect: Rect2i) -> bool: return rect.encloses(part)):
+				problems.append("room outside its building")
+	var area := 0
+	for i in layout.rooms.size():
+		for part in layout.parts(i):
+			area += part.get_area()
+	if area != layout.indoor_cells().size():
+		problems.append("rooms overlap")
+	for opening: Dictionary in layout.doors + layout.doorways:
+		for edge: Vector3i in opening.edges:
+			var cells := MapLayout.edge_cells(edge)
+			if blocked.has(cells[0]) or blocked.has(cells[1]):
+				problems.append("blocked door")
+			var rooms := [layout.room_at(cells[0]), layout.room_at(cells[1])]
+			if rooms != opening.rooms and [rooms[1], rooms[0]] != opening.rooms:
+				problems.append("door between the wrong rooms")
+	for window in layout.windows:
+		if blocked.has(window.inside):
+			problems.append("blocked window")
+	problems.append_array(_plot_problems(layout))
 	if layout.building_of[layout.start_room] == MapLayout.OUTSIDE:
 		problems.append("starts outdoors")
 	if layout.attempts > 20:
@@ -102,6 +124,88 @@ func _problems(layout: MapLayout) -> Array[String]:
 		if nav.find_path(window.spawn, layout.spawn_cell).is_empty():
 			problems.append("window leads nowhere")
 	return problems
+
+
+## What each floor plan promises.
+func _plot_problems(layout: MapLayout) -> Array[String]:
+	var problems: Array[String] = []
+	if layout.theme == &"farm" and layout.annexes.all(func(more: Array) -> bool: return more.is_empty()):
+		problems.append("every room is a rectangle")
+	var landmark: StringName = {&"silo": &"silo", &"maze": &"giant", &"collapsed": &"cave_in", &"dome": &"radome", &"containers": &"stack"}.get(layout.plot, &"")
+	if landmark != &"" and not layout.props.any(func(prop: Dictionary) -> bool: return prop.kind == landmark):
+		problems.append("no landmark")
+	if layout.plot == &"great_barn":
+		var barn := layout.kinds.find(&"barn")
+		for kind: StringName in [&"yard", &"pen"]:
+			var other := layout.kinds.find(kind)
+			if not (layout.doors + layout.doorways).any(func(door: Dictionary) -> bool:
+					return door.rooms.has(barn) and door.rooms.has(other) and door.edges.size() == 2):
+				problems.append("no way through the barn")
+	if layout.plot == &"plane":
+		var hull := layout.kinds.find(&"fuselage")
+		for kind: StringName in [&"pad", &"ice"]:
+			if not _is_joined(layout, hull, layout.kinds.find(kind)):
+				problems.append("no way through the aeroplane")
+		if not _is_joined(layout, 0, layout.kinds.find(&"ice")):
+			problems.append("no way round the aeroplane")
+	var halls := range(layout.rooms.size()).filter(func(i: int) -> bool: return layout.kinds[i] == &"corridor")
+	if layout.plot == &"courtyard":
+		for i in 3:
+			if not _is_joined(layout, halls[i], halls[(i + 1) % 3]):
+				problems.append("the ring of corridors is broken")
+	if layout.plot == &"collapsed" and _is_joined(layout, halls[0], halls[1]):
+		problems.append("the corridor is not blocked")
+	# Nobody should be caught in a dead end by the way a maze was cut. Two cells
+	# wide, a lane shut on three sides would leave a cell with one way out in it.
+	for i in layout.rooms.size():
+		if layout.kinds[i] == &"maze":
+			for y in range(layout.rooms[i].position.y, layout.rooms[i].end.y):
+				for x in range(layout.rooms[i].position.x, layout.rooms[i].end.x):
+					var ways := 0
+					for dir in MapLayout.DIRS:
+						if layout.kind_between(Vector2i(x, y), Vector2i(x, y) + dir) == MapLayout.Edge.OPEN:
+							ways += 1
+					if ways < 2:
+						problems.append("dead end in the maze")
+	return problems
+
+
+func _is_joined(layout: MapLayout, a: int, b: int) -> bool:
+	return (layout.doors + layout.doorways).any(func(door: Dictionary) -> bool: return door.rooms.has(a) and door.rooms.has(b))
+
+
+func test_every_plot_comes_up() -> void:
+	var seen := {}
+	for map_seed in 200:
+		seen[MapGenerator.generate(map_seed).plot] = true
+	assert_true(seen.has_all(FarmPlan.PLOTS + HospitalPlan.PLOTS + StationPlan.PLOTS))
+
+
+func test_rails_and_hedges_block_the_way() -> void:
+	var map_seed := 0
+	while MapGenerator.generate(map_seed).plot != &"maze":
+		map_seed += 1
+	var layout := MapGenerator.generate(map_seed)
+	var nav := NavGrid.new(layout)
+	for kind: int in [MapLayout.Edge.RAIL, MapLayout.Edge.HEDGE]:
+		var found := layout.edges.keys().filter(func(edge: Vector3i) -> bool: return layout.edges[edge] == kind)
+		assert_false(found.is_empty())
+		for edge: Vector3i in found:
+			var cells := MapLayout.edge_cells(edge)
+			assert_false(nav.is_clear(MapLayout.cell_center(cells[0]), MapLayout.cell_center(cells[1]), 0.3))
+
+
+func test_both_halves_of_a_double_door_open() -> void:
+	var map_seed := 0
+	while MapGenerator.generate(map_seed).plot != &"great_barn":
+		map_seed += 1
+	var layout := MapGenerator.generate(map_seed)
+	var nav := NavGrid.new(layout)
+	for id in layout.doors.size():
+		nav.open_door(id)
+		for edge: Vector3i in layout.doors[id].edges:
+			var cells := MapLayout.edge_cells(edge)
+			assert_eq(nav.find_path(cells[0], cells[1]).size(), 2)
 
 
 func test_closed_doors_block_paths_and_bought_doors_open_them() -> void:
@@ -158,6 +262,12 @@ func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
 	for kind: StringName in props:
 		for entry: Array in props[kind]:
 			kinds[entry[0]] = entry[1]
+	for fixture: Array in {&"farm": FarmPlan.FIXTURES, &"hospital": HospitalPlan.FIXTURES, &"station": StationPlan.FIXTURES}[theme]:
+		var node := Node3D.new()
+		var size: Vector3 = map._look.prop(node, fixture[0])
+		assert_gt(node.get_child_count(), 0, fixture[0])
+		assert_true(size.x <= fixture[1] * MapLayout.CELL and size.z <= fixture[2] * MapLayout.CELL, fixture[0])
+		node.free()
 	for kind: StringName in kinds:
 		var node := Node3D.new()
 		var size: Vector3 = map._look.prop(node, kind)

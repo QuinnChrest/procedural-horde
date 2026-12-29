@@ -11,6 +11,7 @@ const SILL := 0.6
 const THICK := 0.2
 ## Fences stop bodies, but anyone can see and shoot over them.
 const FENCE_HEIGHT := 1.25
+const HEDGE_HEIGHT := 2.2
 const BOARD_COLOR := Color(0.72, 0.52, 0.3)
 const STATION_COLOR := {
 	&"weapon": Color(0.9, 0.85, 0.6), &"box": Color(0.3, 0.12, 0.4), &"ammo": Color(0.25, 0.4, 0.2),
@@ -68,6 +69,9 @@ func _build_edges() -> void:
 		var end := Vector2i(edge.x + 1, edge.y + 1)
 		for corner: Vector2i in [end, end - (Vector2i.DOWN if edge.z == 0 else Vector2i.RIGHT)]:
 			corners.get_or_add(corner, []).append(edge)
+		if _layout.is_inner_barrier(edge):
+			_build_wall(edge, 0.0, _height_of(edge))
+			continue
 		var is_open := _layout.edges[edge] != MapLayout.Edge.WALL
 		if not _layout.is_fence(edge):
 			_build_wall(edge, OPENING_HEIGHT if is_open else 0.0, HEIGHT)
@@ -76,10 +80,26 @@ func _build_edges() -> void:
 		if _layout.edges[edge] == MapLayout.Edge.WINDOW:
 			_look.wall(edge, 0.0, SILL)
 	for corner in corners:
-		var height := FENCE_HEIGHT if corners[corner].all(_layout.is_fence) else HEIGHT
+		if _is_mid_opening(corners[corner]):
+			continue
+		var height: float = corners[corner].map(_height_of).max()
 		var at := Vector3(corner.x, 0, corner.y) * MapLayout.CELL
 		Shapes.body(self, Vector3(THICK, height, THICK), at + Vector3.UP * height / 2, Layers.WORLD)
 		_look.post(at, corners[corner])
+
+
+func _height_of(edge: Vector3i) -> float:
+	if _layout.edges[edge] == MapLayout.Edge.HEDGE:
+		return HEDGE_HEIGHT
+	return FENCE_HEIGHT if _layout.is_inner_barrier(edge) or _layout.is_fence(edge) else HEIGHT
+
+
+## True between the halves of a double door, where no post may stand.
+func _is_mid_opening(edges: Array) -> bool:
+	for opening: Dictionary in _layout.doors + _layout.doorways:
+		if opening.edges.size() == 2 and edges.has(opening.edges[0]) and edges.has(opening.edges[1]):
+			return true
+	return false
 
 
 func _build_wall(edge: Vector3i, bottom: float, top: float) -> void:
@@ -99,6 +119,12 @@ func _build_prop(prop: Dictionary) -> void:
 		node.rotation.y = PI / 2
 	add_child(node)
 	var size: Vector3 = _look.prop(node, prop.kind)
+	if prop.kind in _look.round_props():
+		var round_shape := CylinderShape3D.new()
+		round_shape.radius = size.x / 2
+		round_shape.height = size.y
+		(Shapes.body(node, size, Vector3.UP * size.y / 2, Layers.WORLD).get_child(0) as CollisionShape3D).shape = round_shape
+		return
 	Shapes.body(node, size, Vector3.UP * size.y / 2, Layers.WORLD)
 
 
@@ -134,7 +160,8 @@ func _build_window(id: int) -> void:
 func _build_door(id: int) -> void:
 	var door := _layout.doors[id]
 	var node := _edge_node(door.edge, door.cells[0], door.cells[1])
-	var width := MapLayout.CELL - THICK
+	node.position = (MapLayout.edge_center(door.edges[0]) + MapLayout.edge_center(door.edges[-1])) / 2
+	var width: float = MapLayout.CELL * door.edges.size() - THICK
 	var height := FENCE_HEIGHT if _layout.is_fence(door.edge) else OPENING_HEIGHT
 	Shapes.body(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, Layers.WORLD)
 	_look.door(node, width, height)

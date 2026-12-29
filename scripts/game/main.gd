@@ -49,7 +49,7 @@ func _ready() -> void:
 	menu.range_pressed.connect(start_range)
 	panel.resume_pressed.connect(_set_paused.bind(false))
 	panel.again_pressed.connect(func() -> void: start_run(game.config.daily, game.config.seed))
-	panel.new_map_pressed.connect(func() -> void: start_run(false))
+	panel.new_map_pressed.connect(func() -> void: start_run(false, Seeds.with_theme(Seeds.random(), menu.picker.theme())))
 	panel.leave_pressed.connect(leave)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)

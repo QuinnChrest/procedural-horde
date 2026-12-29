@@ -26,6 +26,8 @@ const STRAW := Color(0.8, 0.64, 0.3)
 const METAL := Color(0.44, 0.47, 0.5)
 ## Rise of each roof for every metre across it.
 const PITCH := {&"house": 0.4, &"barn": 0.5, &"stable": 0.34, &"coop": 0.3}
+## The smallest part of a room, in cells, that has a lamp of its own.
+const LAMP_AREA := 12
 ## How far the fields run past the edge of the map, in cells.
 const FIELD := 11
 
@@ -37,7 +39,12 @@ func _init(map: MapBuilder, layout: MapLayout) -> void:
 # --- Rooms ---
 
 func _build_room(i: int) -> void:
-	var room := _layout.rooms[i]
+	for part in _layout.parts(i):
+		_build_part(i, part)
+
+
+## One rectangle of a room. Small ones get their light from the part next to them.
+func _build_part(i: int, room: Rect2i) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
 	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
@@ -48,7 +55,8 @@ func _build_room(i: int) -> void:
 		return
 	var hang := HEIGHT - 0.55
 	if kind in FarmPlan.BUILDINGS[&"house"]:
-		Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
+		# Thick enough to hide the eaves where a wing's roof runs in over it.
+		Shapes.box(_map.ceiling, size + Vector3.UP * 0.2, middle + Vector3.UP * HEIGHT, Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
 	else:
 		# Barns are open to the rafters, crossed by beams that carry the lamp.
 		var along := 0 if room.size.x >= room.size.y else 2
@@ -58,9 +66,10 @@ func _build_room(i: int) -> void:
 			var at := middle + Vector3.UP * (HEIGHT - 0.1)
 			at[along] += size[along] * ((n + 1.0) / (count + 1) - 0.5)
 			Shapes.box(_map.ceiling, beam, at, TIMBER)
-	Shapes.box(_map.ceiling, Vector3(0.03, 0.4, 0.03), middle + Vector3.UP * (HEIGHT - 0.3), TIMBER)
-	_lantern(_map.ceiling, middle + Vector3.UP * hang)
-	_waver(_light(_map, middle + Vector3.UP * (hang - 0.22), maxf(size.x, size.z) * 0.75 + 1.5, 2.2), i)
+	if room.get_area() >= LAMP_AREA:
+		Shapes.box(_map.ceiling, Vector3(0.03, 0.4, 0.03), middle + Vector3.UP * (HEIGHT - 0.3), TIMBER)
+		_lantern(_map.ceiling, middle + Vector3.UP * hang)
+		_waver(_light(_map, middle + Vector3.UP * (hang - 0.22), maxf(size.x, size.z) * 0.75 + 1.5, 2.2), i)
 	_fill_room(middle, size, LAMP)
 
 
@@ -68,7 +77,7 @@ func _floor(kind: StringName) -> Material:
 	match kind:
 		&"yard":
 			return Patterns.material(&"soil", Color(0.38, 0.31, 0.23).lerp(_palette.ground, 0.25))
-		&"pen":
+		&"pen", &"maze":
 			return Patterns.material(&"soil", Color(0.3, 0.23, 0.16))
 		&"garden":
 			return Patterns.material(&"soil", Color(0.26, 0.19, 0.14))
@@ -88,7 +97,7 @@ func footing(kind: StringName) -> StringName:
 	match kind:
 		&"":
 			return &"snow" if _palette.has("snowy") else &"grass"
-		&"yard", &"pen", &"garden":
+		&"yard", &"pen", &"garden", &"maze":
 			return &"dirt"
 		&"kitchen", &"parlour", &"tack", &"shed":
 			return &"wood"
@@ -125,6 +134,25 @@ func _fence_post(at: Vector3) -> void:
 	Shapes.box(_map, Vector3(0.14, 1.42, 0.14), at + Vector3.UP * 0.71, FENCE.darkened(0.25))
 
 
+## The side of a stall, or more fence if it is out of doors.
+func _rail(edge: Vector3i, at: Vector3, top: float) -> void:
+	if _layout.building_at(MapLayout.edge_cells(edge)[0]) == MapLayout.OUTSIDE:
+		_fence(edge, at, top)
+		return
+	Shapes.box(_map, _along(edge, top - 0.12, 0.07), at + Vector3.UP * top / 2, Patterns.material(&"planks", PLANK.darkened(0.15)))
+	Shapes.box(_map, _along(edge, 0.09, 0.14), at + Vector3.UP * top, TIMBER)
+
+
+## Only the dark heart of it, which nobody can see through. _plant_hedges adds the corn.
+func _hedge(edge: Vector3i, at: Vector3, top: float) -> void:
+	var heart: Color = _palette.crop
+	Shapes.box(_map, _along(edge, top - 0.3, 0.12), at + Vector3.UP * (top - 0.3) / 2, Patterns.material(&"straw", heart.darkened(0.72)))
+
+
+func round_props() -> Array:
+	return [&"silo"]
+
+
 func _trim() -> Color:
 	return TRIM
 
@@ -142,27 +170,42 @@ func _siding(kind: StringName) -> Material:
 
 func _build_roof(building: Dictionary) -> void:
 	var rect: Rect2i = building.rect
+	_add_roof(building.kind, rect, 0 if rect.size.x >= rect.size.y else 1, true)
+	for wing: Rect2i in building.wings:
+		var axis := 0 if wing.end.x == rect.position.x or wing.position.x == rect.end.x else 1
+		if building.kind == &"house":
+			# Runs on into the main roof, as far as its ridge. The ceiling hides it.
+			var reach := rect.size[axis] / 2
+			wing.size[axis] += reach
+			if wing.position[axis] > rect.position[axis]:
+				wing.position[axis] -= reach
+		_add_roof(building.kind, wing, axis, false)
+
+
+## A roof with its ridge along one axis of a rectangle. Only the main one of a
+## building has a chimney or a loft door.
+func _add_roof(kind: StringName, rect: Rect2i, axis: int, is_main: bool) -> void:
 	var size := Vector2(rect.size) * CELL
 	var node := Node3D.new()
 	node.position = Vector3(rect.position.x * CELL + size.x / 2, HEIGHT, rect.position.y * CELL + size.y / 2)
-	if size.y > size.x:
+	if axis == 1:
 		node.rotation.y = PI / 2
 	_map.ceiling.add_child(node)
 	# From here on, the ridge runs along local X.
-	var length := maxf(size.x, size.y)
-	var width := minf(size.x, size.y)
-	var rise: float = width * PITCH[building.kind]
+	var length := size[axis]
+	var width := size[1 - axis]
+	var rise: float = width * PITCH[kind]
 	var angle := atan2(rise, width / 2)
 	var slope := Vector2(width / 2, rise).length() + 0.18
 	for side: float in [-1.0, 1.0]:
 		var slab := Shapes.box(node, Vector3(length + 0.36, 0.12, slope), Vector3.ZERO, Patterns.material(&"shingles", _palette.roof))
 		slab.rotation.x = angle * side
 		slab.position = Vector3(0, rise + 0.08, 0) + slab.basis.z * side * slope / 2
-		var gable := Shapes.gable(node, Vector3(width, rise, 0.18), Vector3(side * (length / 2 - 0.02), rise / 2, 0), _siding(building.kind))
+		var gable := Shapes.gable(node, Vector3(width, rise, 0.18), Vector3(side * (length / 2 - 0.02), rise / 2, 0), _siding(kind))
 		gable.rotation.y = PI / 2
 		# Seen from inside, where there is no ceiling to hide it.
 		Shapes.gable(node, Vector3(width, rise, 0.04), Vector3(side * (length / 2 - 0.13), rise / 2, 0), Patterns.material(&"planks", PLANK)).rotation.y = PI / 2
-		if building.kind == &"barn":
+		if kind == &"barn" and is_main:
 			# The loft door everyone draws on a barn.
 			var face := side * (length / 2 + 0.09)
 			Shapes.box(node, Vector3(0.05, 1.5, 1.5), Vector3(face, rise * 0.36, 0), TRIM)
@@ -170,7 +213,7 @@ func _build_roof(building: Dictionary) -> void:
 			for tilt: float in [-1.0, 1.0]:
 				Shapes.box(node, Vector3(0.05, 0.12, 1.75), Vector3(face + side * 0.035, rise * 0.36, 0), TRIM).rotation.x = tilt * PI / 4
 	Shapes.box(node, Vector3(length + 0.38, 0.14, 0.3), Vector3(0, rise + 0.14, 0), TIMBER.darkened(0.3))
-	if building.kind == &"house":
+	if kind == &"house" and is_main:
 		Shapes.box(node, Vector3(0.8, rise + 0.9, 0.8), Vector3(length * 0.3, (rise + 0.9) / 2 + 0.3, 0.9), Color(0.42, 0.24, 0.2))
 		Shapes.box(node, Vector3(1.0, 0.16, 1.0), Vector3(length * 0.3, rise + 1.25, 0.9), Color(0.32, 0.3, 0.3))
 
@@ -186,6 +229,21 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			_lantern(node, Vector3(0.7, 2.95, 0))
 			_light(node, Vector3(0.7, 2.7, 0), 12.0, 2.2)
 			return Vector3(0.3, 3.4, 0.3)
+		&"silo":
+			_silo(node)
+			for z: float in [-1.0, 1.0]:
+				Shapes.box(node, Vector3(0.08, 0.08, 0.45), Vector3(0, 3.1, z * 2.3), METAL.darkened(0.4))
+				_lantern(node, Vector3(0, 2.9, z * 2.45))
+				_light(node, Vector3(0, 2.7, z * 2.6), 12.0, 2.0)
+			return Vector3(4.2, 10.0, 4.2)
+		&"haywall":
+			for row in 3:
+				var shift := 0.04 * (row % 2)
+				Shapes.box(node, Vector3(1.5 - shift, 0.6, 1.4 + shift), Vector3(0, 0.3 + row * 0.61, 0), _hay())
+			return Vector3(1.5, 1.85, 1.45)
+		&"giant":
+			_giant(node)
+			return Vector3(0.5, 4.0, 0.5)
 		&"tractor":
 			_tractor(node)
 			return Vector3(2.7, 1.5, 1.3)
@@ -319,6 +377,24 @@ func _hay() -> Material:
 	return Patterns.material(&"straw", STRAW)
 
 
+## A scarecrow tall enough to see over the corn, with a lantern in its hand.
+func _giant(node: Node3D) -> void:
+	var coat := Color(0.3, 0.17, 0.14)
+	Shapes.box(node, Vector3(0.22, 4.0, 0.22), Vector3(0, 2.0, 0), TIMBER)
+	Shapes.box(node, Vector3(3.0, 0.14, 0.14), Vector3(0, 3.35, 0), TIMBER)
+	Shapes.box(node, Vector3(0.95, 1.5, 0.5), Vector3(0, 2.85, 0), coat)
+	for side: float in [-1.0, 1.0]:
+		Shapes.box(node, Vector3(0.95, 0.36, 0.36), Vector3(side * 0.9, 3.35, 0), coat)
+		Shapes.box(node, Vector3(0.4, 0.9, 0.42), Vector3(side * 0.24, 1.8, 0), coat.darkened(0.35))
+		Shapes.box(node, Vector3(0.3, 0.12, 0.2), Vector3(side * 1.5, 3.35, 0), _hay())
+		Shapes.box(node, Vector3(0.1, 0.07, 0.03), Vector3(side * 0.14, 4.0, 0.31), _glow(Color(1.0, 0.5, 0.12))).rotation.z = side * 0.4
+	Shapes.ball(node, 0.36, Vector3(0, 3.95, 0), Color(0.7, 0.58, 0.36))
+	Shapes.cylinder(node, 0.75, 0.06, Vector3(0, 4.18, 0), STRAW.darkened(0.45))
+	Shapes.cylinder(node, 0.38, 0.55, Vector3(0, 4.45, 0), STRAW.darkened(0.45), 0.2)
+	_lantern(node, Vector3(1.45, 2.95, 0))
+	_light(node, Vector3(1.45, 2.7, 0), 13.0, 2.4)
+
+
 func _wheel(node: Node3D, radius: float, width: float, at: Vector3, color: Color) -> void:
 	Shapes.cylinder(node, radius, width, at, color).rotation.x = PI / 2
 	Shapes.cylinder(node, radius * 0.5, width + 0.03, at, STRAW.darkened(0.2)).rotation.x = PI / 2
@@ -358,6 +434,7 @@ func _plant_garden(room: Rect2i) -> void:
 
 func _build_land() -> void:
 	_plant_fields()
+	_plant_hedges()
 	_build_landmarks()
 
 
@@ -393,6 +470,22 @@ func _plant_fields() -> void:
 	var length := Vector3(absf(track.x) if track.x != 0 else 3.4, 0.04, absf(track.y) if track.y != 0 else 3.4)
 	var edge := (yard + Vector2(_layout.front) * (_layout.rooms[0].size.x if track.x != 0 else _layout.rooms[0].size.y) / 2) * CELL
 	Shapes.box(_map, length, Vector3(edge.x + track.x / 2, -0.03, edge.y + track.y / 2), Patterns.material(&"soil", Color(0.36, 0.29, 0.21)))
+
+
+## Corn packed into thick rows, inside a maze.
+func _plant_hedges() -> void:
+	var stalks := []
+	for edge in _layout.edges:
+		if _layout.edges[edge] != MapLayout.Edge.HEDGE:
+			continue
+		for n in 22:
+			var spot := MapLayout.edge_center(edge)
+			var along := ((n + 0.5) / 22 - 0.5) * CELL
+			var out := (0.1 + 0.12 * _hash(n, edge.x)) * (1 if n % 2 == 0 else -1)
+			spot += Vector3(out, 0, along) if edge.z == 0 else Vector3(along, 0, out)
+			var height := 0.95 + 0.25 * _hash(edge.x + n * 9, edge.y)
+			stalks.append(Transform3D(Basis(Vector3.UP, _hash(edge.x * 3 + n, edge.y) * TAU).scaled(Vector3(0.75, height, 0.75)), spot))
+	_plant(&"corn", stalks)
 
 
 func _plant(crop: StringName, spots: Array) -> void:
@@ -452,8 +545,9 @@ func _build_landmarks() -> void:
 			barn = building.rect
 	var barn_at := Vector3(barn.get_center().x, 0, barn.get_center().y) * CELL
 	var towards := 1.0 if side.dot(barn_at - extent / 2) > 0 else -1.0
-	_silo(gate + side * towards * 13.0)
-	_silo(gate + side * towards * 17.5 + front * 1.5, 0.8)
+	if _layout.plot != &"silo":
+		_silo_at(gate + side * towards * 13.0, 1.0)
+		_silo_at(gate + side * towards * 17.5 + front * 1.5, 0.8)
 	_windpump(gate - side * towards * 14.0 + front * 3.0)
 	for i in 26:
 		var angle := i * TAU / 26 + _hash(i, 1) * 0.15
@@ -461,11 +555,15 @@ func _build_landmarks() -> void:
 		_tree(extent / 2 + out * (extent.length() / 2 + 12.0 + 14.0 * _hash(i, 2)), 0.8 + 0.7 * _hash(i, 3), _palette.ground.darkened(0.45))
 
 
-func _silo(at: Vector3, scale := 1.0) -> void:
+func _silo_at(at: Vector3, scale: float) -> void:
 	var node := Node3D.new()
 	node.position = at
 	node.scale = Vector3.ONE * scale
 	_map.add_child(node)
+	_silo(node)
+
+
+func _silo(node: Node3D) -> void:
 	Shapes.cylinder(node, 2.1, 10.0, Vector3(0, 5.0, 0), METAL.lightened(0.25))
 	for ring in 9:
 		Shapes.cylinder(node, 2.15, 0.12, Vector3(0, 0.6 + ring * 1.1, 0), METAL)

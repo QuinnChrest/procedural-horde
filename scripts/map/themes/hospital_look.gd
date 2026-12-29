@@ -40,7 +40,13 @@ func _init(map: MapBuilder, layout: MapLayout) -> void:
 # --- Rooms ---
 
 func _build_room(i: int) -> void:
-	var room := _layout.rooms[i]
+	for part in _layout.parts(i):
+		_build_part(i, part)
+	if _layout.kinds[i] == &"open_ward":
+		_hang_curtain_rails(_layout.rooms[i])
+
+
+func _build_part(i: int, room: Rect2i) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
 	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
@@ -129,6 +135,30 @@ func _siding(_kind: StringName) -> Material:
 	return Patterns.material(&"brick", _palette.brick)
 
 
+## A curtain on a frame, shut, with folds in it.
+func _hedge(edge: Vector3i, at: Vector3, top: float) -> void:
+	var across := Vector3.RIGHT if edge.z == 0 else Vector3.BACK
+	var along := Vector3(across.z, 0, across.x)
+	Shapes.box(_map, _along(edge, 0.05, 0.05), at + Vector3.UP * top, STEEL)
+	for n in 6:
+		var fold := across * (0.035 if n % 2 == 0 else -0.035)
+		Shapes.box(_map, along * CELL / 6 + across.abs() * 0.07 + Vector3.UP * (top - 0.2), at + fold + along * ((n + 0.5) / 6 - 0.5) * CELL + Vector3.UP * (top / 2 + 0.06),
+				GREEN.lightened(0.3 if n % 2 == 0 else 0.42))
+	for end: float in [-0.5, 0.5]:
+		Shapes.box(_map, Vector3(0.05, top, 0.05), at + along * CELL * end + Vector3.UP * top / 2, STEEL)
+
+
+func _hang_curtain_rails(room: Rect2i) -> void:
+	# Two rails along the ceiling, over the ends of the bays.
+	var size := Vector3(room.size.x, 0, room.size.y) * CELL
+	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
+	var is_long := size.x >= size.z
+	for way: float in [-1.0, 1.0]:
+		var out := (size.z if is_long else size.x) / 2 - HospitalPlan.BED_BAY_DEPTH * CELL
+		Shapes.box(_map.ceiling, Vector3(size.x, 0.05, 0.05) if is_long else Vector3(0.05, 0.05, size.z),
+				middle + (Vector3.BACK if is_long else Vector3.RIGHT) * out * way + Vector3.UP * MapBuilder.HEDGE_HEIGHT, STEEL)
+
+
 func _trim() -> Color:
 	return CONCRETE
 
@@ -159,10 +189,15 @@ func door(node: Node3D, width: float, height: float) -> void:
 
 
 func _build_roof(building: Dictionary) -> void:
-	var rect: Rect2i = building.rect
+	_add_roof(building.rect, building.kind == &"main")
+	for wing: Rect2i in building.wings:
+		_add_roof(wing, false)
+
+
+## Only the main part has more floors on top.
+func _add_roof(rect: Rect2i, is_main: bool) -> void:
 	var size := Vector3(rect.size.x, 0, rect.size.y) * CELL
 	var middle := Vector3(rect.position.x, 0, rect.position.y) * CELL + size / 2
-	var is_main: bool = building.kind == &"main"
 	Shapes.box(_map.ceiling, size + Vector3(0.36, 0.4 if is_main else 0.55, 0.36), middle + Vector3.UP * (HEIGHT + (0.31 if is_main else 0.385)), CONCRETE)
 	if not is_main:
 		Shapes.box(_map.ceiling, Vector3(1.6, 0.9, 1.2), middle + Vector3.UP * (HEIGHT + 1.1), STEEL.darkened(0.25))
@@ -213,6 +248,15 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 		&"ambulance":
 			_ambulance(node)
 			return Vector3(2.9, 1.95, 1.35)
+		&"cave_in":
+			_cave_in(node)
+			return Vector3(1.5, HEIGHT, 1.5)
+		&"rubble":
+			for n in 7:
+				var size := Vector3(0.3 + 0.35 * _hash(n, 1), 0.18 + 0.2 * _hash(n, 2), 0.3 + 0.3 * _hash(n, 3))
+				var chunk := Shapes.box(node, size, Vector3((_hash(n, 4) - 0.5) * 0.7, 0.15 + 0.12 * (n / 2), (_hash(n, 5) - 0.5) * 0.7), CONCRETE.darkened(0.25 * _hash(n, 6)))
+				chunk.rotation = Vector3(_hash(n, 7) - 0.5, _hash(n, 8) * 3, _hash(n, 9) - 0.5)
+			return Vector3(1.2, 0.8, 1.2)
 		&"barrier":
 			for x: float in [-1.0, 1.0]:
 				Shapes.box(node, Vector3(0.1, 1.0, 0.6), Vector3(x, 0.5, 0), STEEL.darkened(0.3))
@@ -395,6 +439,33 @@ func _cot(node: Node3D, height: float) -> void:
 			Shapes.cylinder(node, 0.07, 0.05, Vector3(x, 0.07, z), DARK).rotation.x = PI / 2
 
 
+## Slabs, bricks and bent bars from floor to ceiling.
+func _cave_in(node: Node3D) -> void:
+	var salt := roundi(node.position.x * 7 + node.position.z * 13)
+	# Dark behind the pieces, so that nothing shows through.
+	Shapes.box(node, Vector3(1.0, HEIGHT, 1.0), Vector3.UP * HEIGHT / 2, DARK)
+	for n in 34:
+		var look: Variant = _siding(&"main") if n % 4 == 0 else CONCRETE.darkened(0.35 * _hash(n, salt))
+		var size := Vector3(0.5 + 0.5 * _hash(salt, n), 0.22 + 0.3 * _hash(n, salt + 1), 0.4 + 0.4 * _hash(n, salt + 2))
+		var angle := n * 2.4
+		var chunk := Shapes.box(node, size, Vector3(cos(angle) * 0.52, 0.1 + n * HEIGHT / 35, sin(angle) * 0.52), look)
+		chunk.rotation = Vector3(0.7 * (_hash(n, salt + 3) - 0.5), angle, 0.7 * (_hash(n, salt + 4) - 0.5))
+	for n in 3:
+		var bar := Shapes.cylinder(node, 0.02, 1.3, Vector3(0.45 - n * 0.45, 0.9 + n * 0.6, 0.0), Color(0.35, 0.2, 0.13))
+		bar.rotation = Vector3(1.2, n * 2.0 + salt, 0.4)
+
+
+## Broken masonry at the foot of each free gap, close to the wall and too low to matter.
+func _scatter_bricks() -> void:
+	for opening: Dictionary in _layout.doorways:
+		if opening.edges.size() < 2:
+			continue
+		for edge: Vector3i in opening.edges:
+			for n in 8:
+				var at := MapLayout.edge_center(edge) + Vector3(_hash(n, edge.x) - 0.5, 0, _hash(edge.y, n) - 0.5) * CELL
+				Shapes.box(_map, Vector3(0.24, 0.1, 0.12), at + Vector3.UP * 0.05, _siding(&"main") if n % 2 == 0 else CONCRETE).rotation.y = n * 1.3
+
+
 func _ambulance(node: Node3D) -> void:
 	Shapes.box(node, Vector3(1.95, 1.35, 1.25), Vector3(-0.42, 1.05, 0), WHITE)
 	Shapes.box(node, Vector3(0.55, 0.95, 1.2), Vector3(0.8, 0.86, 0), WHITE)
@@ -414,6 +485,8 @@ func _ambulance(node: Node3D) -> void:
 # --- Town ---
 
 func _build_land() -> void:
+	if _layout.plot == &"collapsed":
+		_scatter_bricks()
 	var front := Vector3(_layout.front.x, 0, _layout.front.y)
 	var side := Vector3(front.z, 0, front.x)
 	var extent := Vector3(_layout.size.x, 0, _layout.size.y) * CELL
