@@ -49,6 +49,7 @@ static func plan() -> MapLayout:
 	layout.theme = &"range"
 	layout.size = ROOM.size + Vector2i.ONE * 2
 	layout.rooms = [ROOM]
+	layout.annexes = [[]]
 	layout.kinds = [&"range"]
 	layout.building_of = [MapLayout.OUTSIDE]
 	layout.depths = [0]

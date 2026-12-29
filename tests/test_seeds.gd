@@ -70,6 +70,31 @@ func test_no_seed_means_a_different_map_each_time() -> void:
 	assert_gt(seen.size(), 15)
 
 
+func test_the_type_of_a_custom_map_can_be_chosen() -> void:
+	for theme in MapGenerator.THEMES:
+		for map_seed: int in [0, 7, Seeds.MASK]:
+			var found := Seeds.with_theme(map_seed, theme)
+			assert_between(found, 0, Seeds.MASK)
+			assert_eq(MapGenerator.generate(found).theme, theme)
+			assert_eq(Seeds.with_theme(found, theme), found, "the seed shown in play gives the same map")
+	assert_eq(Seeds.with_theme(7, &""), 7)
+	_open()
+	for theme in MapGenerator.THEMES:
+		main.menu.picker.choose_custom("", theme)
+		assert_eq(MapGenerator.theme_of(main.menu.picker.chosen_seed()), theme)
+		assert_string_contains(main.menu.picker.summary(), String(theme))
+	main._start_alone()
+	assert_eq(main.game.layout.theme, MapGenerator.THEMES[-1])
+	assert_false(main.game.config.daily)
+	for i in 5:
+		_finish_run()
+		main.panel.new_map_pressed.emit()
+		assert_eq(main.game.layout.theme, MapGenerator.THEMES[-1], "a new map is still of that type")
+	main.menu.picker._daily.button_pressed = true
+	main._start_alone()
+	assert_eq(main.game.config.seed, Daily.seed_for(main.game.config.date), "the type never changes the daily map")
+
+
 func test_the_daily_map_is_the_default_and_counts() -> void:
 	_open()
 	main._start_alone()

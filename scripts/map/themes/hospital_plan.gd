@@ -1,21 +1,25 @@
 class_name HospitalPlan
 extends MapPlan
-## The floor plan of a hospital: a long corridor with wards along the back, and an
-## ambulance bay between two wings at the front. Doors cut the corridor in half.
-## Some hospitals also have a walled garden at one end.
+## The floor plans of hospitals. There are three: corridors in a ring around a
+## walled garden, one great ward cut into lanes by curtains, or a corridor that
+## has caved in, with a way round through the rooms behind it.
+##
+## Every plan has an ambulance bay at the front.
 
 const FIRST := ["Saint Agony's", "Mercy", "Saint Lazarus", "Pale Cross", "Ravenscar", "Greywater", "Last Rites", "Saint Mortimer's", "Coldharbour", "Black Lung", "Sorrow Hill", "Ashgrove"]
 const LAST := ["Hospital", "Infirmary", "General", "Sanatorium", "Clinic", "Asylum", "Medical Centre", "Memorial"]
 
-const MIN_SIDE := 5
+const PLOTS: Array[StringName] = [&"courtyard", &"open_ward", &"collapsed"]
 const CORRIDOR := 3
-## The shortest half of a corridor.
-const MIN_HALL := 7
+## The width of the bays along the sides of a great ward, and how deep they are.
+const BED_BAY := 3
+const BED_BAY_DEPTH := 2
 ## What may stand in each kind of room, as [kind, length in cells].
 const PROPS := {
 	&"bay": [[&"ambulance", 2], [&"ambulance", 2], [&"barrier", 2], [&"bench", 2], [&"skip", 2], [&"cartons", 1]],
 	&"garden": [[&"bench", 2], [&"planter", 1], [&"planter", 1], [&"statue", 1]],
 	&"corridor": [[&"gurney", 2], [&"gurney", 2], [&"trolley", 1], [&"wheelchair", 1]],
+	&"open_ward": [[&"trolley", 1], [&"wheelchair", 1], [&"drip", 1], [&"locker", 1]],
 	&"ward": [[&"bed", 2], [&"bed", 2], [&"screen", 2], [&"locker", 1], [&"drip", 1]],
 	&"theatre": [[&"operating_table", 2], [&"trolley", 1], [&"monitor", 1], [&"gurney", 2]],
 	&"morgue": [[&"slab", 2], [&"drawers", 2], [&"trolley", 1]],
@@ -23,6 +27,12 @@ const PROPS := {
 	&"reception": [[&"desk", 2], [&"chairs", 2], [&"vending", 1], [&"planter", 1]],
 	&"pharmacy": [[&"shelves", 2], [&"shelves", 2], [&"cartons", 1], [&"fridge", 1]],
 }
+## What the plans here place themselves, as [kind, cells across, cells deep].
+const FIXTURES := [[&"cave_in", 1, 1], [&"rubble", 1, 1]]
+const THROUGH := [[&"corridor", &"open_ward"], [&"corridor", &"bay"], [&"corridor", &"garden"]]
+
+## The two rooms with a hole between them, on the way round a cave-in.
+var _gap: Array[int] = []
 
 
 func start_kinds() -> Array:
@@ -37,33 +47,146 @@ func props_for(kind: StringName) -> Array:
 	return PROPS[kind]
 
 
+func through() -> Array:
+	return THROUGH
+
+
+## The corridors of a ring all have to meet, or nobody could run round it. They need
+## not all have a door to the garden.
+func must_join(a: int, b: int) -> bool:
+	if &"garden" in [_layout.kinds[a], _layout.kinds[b]]:
+		return false
+	return super(a, b) or (_layout.kinds[a] == &"corridor" and _layout.kinds[b] == &"corridor")
+
+
+func is_gap(a: int, b: int) -> bool:
+	return a in _gap and b in _gap
+
+
+func is_wide(a: int, b: int) -> bool:
+	return super(a, b) or is_gap(a, b)
+
+
 ## Drawn with the bay at the bottom, then turned.
 func draw() -> void:
 	_layout.title = "%s %s" % [_rng.pick(FIRST), _rng.pick(LAST)]
-	var left := _rng.randi_range(MIN_SIDE, 7)
-	var middle := _rng.randi_range(8, 10)
-	var right := _rng.randi_range(MIN_SIDE, 7)
+	_layout.plot = _rng.pick(PLOTS)
+	match _layout.plot:
+		&"courtyard":
+			_draw_courtyard()
+		&"open_ward":
+			_draw_open_ward()
+		&"collapsed":
+			_draw_collapsed()
+	for room in _layout.rooms.size():
+		_furnish(room)
+	_turn_at_random()
+
+
+## Three corridors in a ring, each round a corner from the next.
+func _draw_courtyard() -> void:
+	var width := _rng.randi_range(7, 9)
+	var height := MIN_SIDE
+	var back := MIN_SIDE
+	var whole := width + CORRIDOR * 2
+	var desk := _rng.randi_range(MIN_SIDE, 6)
+	var left := Rect2i(-CORRIDOR, 0, CORRIDOR, height)
+	var right := Rect2i(width, 0, CORRIDOR, height + CORRIDOR)
+	var bottom := Rect2i(-CORRIDOR, height, width + CORRIDOR, CORRIDOR)
+	_add_room(Rect2i(desk - CORRIDOR, height + CORRIDOR, whole - desk, 6), &"bay", MapLayout.OUTSIDE)
+	_add_room(Rect2i(0, 0, width, height), &"garden", MapLayout.OUTSIDE)
+	var main := _add_block(&"main", Rect2i(-CORRIDOR, -CORRIDOR - back, whole, CORRIDOR + back), [left, right, bottom])
+	_add_room(Rect2i(-CORRIDOR, -CORRIDOR, whole, CORRIDOR), &"corridor", main)
+	_add_room(bottom, &"corridor", main, [left])
+	_add_room(right, &"corridor", main)
+	var kinds := [&"theatre", &"pharmacy", _rng.pick([&"morgue", &"laboratory"])]
+	_rng.shuffle(kinds)
+	var x := -CORRIDOR
+	for length in _split(whole, 2 if whole < 15 else _rng.randi_range(2, 3), MIN_SIDE):
+		_add_room(Rect2i(x, -CORRIDOR - back, length, back), kinds.pop_back(), main)
+		x += length
+	_add_wing(Rect2i(-CORRIDOR - MIN_SIDE, _rng.randi_range(-2, 1), MIN_SIDE, 7), &"ward")
+	_add_wing(Rect2i(-CORRIDOR, height + CORRIDOR, desk, MIN_SIDE), &"reception")
+
+
+## A hall of beds behind a corridor, with smaller rooms at its ends.
+func _draw_open_ward() -> void:
+	var width := _rng.randi_range(13, 14)
+	var depth := 10
+	var desk := _rng.randi_range(MIN_SIDE, 6)
+	_add_room(Rect2i(desk, 0, width - desk, 6), &"bay", MapLayout.OUTSIDE)
+	var main := _add_block(&"main", Rect2i(0, -CORRIDOR - depth, width, CORRIDOR + depth))
+	_add_room(Rect2i(0, -CORRIDOR - depth, width, depth), &"open_ward", main)
+	_add_room(Rect2i(0, -CORRIDOR, width, CORRIDOR), &"corridor", main)
+	_add_wing(Rect2i(0, 0, desk, _rng.randi_range(MIN_SIDE, 6)), &"reception")
+	var side := Rect2i(-MIN_SIDE, -CORRIDOR - depth + 1, MIN_SIDE, 12)
+	var names := [&"ward", _rng.pick([&"theatre", &"morgue", &"laboratory"])]
+	_rng.shuffle(names)
+	_split_in_two(side, names, _add_block(&"wing", side), [], true)
+	_add_wing(Rect2i(width, _rng.randi_range(-12, -8), MIN_SIDE, _rng.randi_range(7, 8)), &"pharmacy")
+
+
+## The rooms at the back meet where the corridor below them is blocked.
+func _draw_collapsed() -> void:
+	var left := _rng.randi_range(MIN_SIDE, 6)
+	var middle := _rng.randi_range(8, 9)
+	var right := _rng.randi_range(MIN_SIDE, 6)
 	var width := left + middle + right
 	var back := _rng.randi_range(MIN_SIDE, 6)
-	_add_room(Rect2i(left, 0, middle, _rng.randi_range(6, 8)), &"bay", MapLayout.OUTSIDE)
+	_add_room(Rect2i(left, 0, middle, 8), &"bay", MapLayout.OUTSIDE, [Rect2i(left + middle, MIN_SIDE, right, 3)])
 	var main := _add_block(&"main", Rect2i(0, -CORRIDOR - back, width, CORRIDOR + back))
-	var cut := _rng.randi_range(MIN_HALL, width - MIN_HALL)
-	_add_room(Rect2i(0, -CORRIDOR, cut, CORRIDOR), &"corridor", main)
-	_add_room(Rect2i(cut, -CORRIDOR, width - cut, CORRIDOR), &"corridor", main)
 	var kinds := [&"ward", &"theatre", _rng.pick([&"morgue", &"laboratory"])]
-	if width >= MIN_SIDE * 4 + 1 and _rng.chance(0.6):
+	if width >= MIN_SIDE * 4:
 		kinds.append(&"ward")
 	_rng.shuffle(kinds)
-	var x := 0
 	var lengths := _split(width, kinds.size(), MIN_SIDE)
+	var border := lengths[0] if kinds.size() == 3 else lengths[0] + lengths[1]
+	var cut := border + 1
+	_add_room(Rect2i(0, -CORRIDOR, cut, CORRIDOR), &"corridor", main)
+	_add_room(Rect2i(cut, -CORRIDOR, width - cut, CORRIDOR), &"corridor", main)
+	for x: int in [cut - 2, cut - 1]:
+		for y in range(-CORRIDOR, 0):
+			_place_square(&"cave_in", Rect2i(x, y, 1, 1))
+	var from := 0
 	for i in kinds.size():
-		_add_room(Rect2i(x, -CORRIDOR - back, lengths[i], back), kinds[i], main)
-		x += lengths[i]
-	var wings := [Rect2i(0, 0, left, _rng.randi_range(MIN_SIDE, 8)), Rect2i(left + middle, 0, right, _rng.randi_range(MIN_SIDE, 8))]
-	var uses := [&"reception", &"pharmacy"]
-	_rng.shuffle(uses)
-	for i in 2:
-		_add_room(wings[i], uses[i], _add_block(&"wing", wings[i]))
-	if _rng.chance(0.4):
-		_add_room(Rect2i(width, -CORRIDOR - 3, _rng.randi_range(MIN_SIDE, 6), 7), &"garden", MapLayout.OUTSIDE)
-	_turn_at_random()
+		if from == border:
+			_gap = [_layout.rooms.size() - 1, _layout.rooms.size()]
+		_add_room(Rect2i(from, -CORRIDOR - back, lengths[i], back), kinds[i], main)
+		from += lengths[i]
+	_add_wing(Rect2i(0, 0, left, _rng.randi_range(MIN_SIDE, 7)), &"reception")
+	_add_wing(Rect2i(left + middle, 0, right, MIN_SIDE), &"pharmacy")
+
+
+func _add_wing(rect: Rect2i, kind: StringName) -> void:
+	_add_room(rect, kind, _add_block(&"wing", rect))
+
+
+# --- Inside the rooms ---
+
+func _furnish(room: int) -> void:
+	match _layout.kinds[room]:
+		&"open_ward":
+			_add_bed_bays(room)
+		&"ward":
+			_add_nook(room, MapLayout.Edge.HEDGE)
+		&"theatre", &"morgue", &"laboratory", &"pharmacy", &"reception":
+			if _rng.chance(0.6):
+				_add_nook(room)
+
+
+## Bays along both long walls, with a bed in some, and a broken line of curtains
+## down the middle.
+func _add_bed_bays(room: int) -> void:
+	var rect := _layout.rooms[room]
+	for is_far: bool in [false, true]:
+		for at in range(BED_BAY, rect.size.x - 1, BED_BAY):
+			_jut(room, 0, at, is_far, BED_BAY_DEPTH, MapLayout.Edge.HEDGE)
+			if _rng.chance(0.5):
+				var top := rect.end.y - BED_BAY_DEPTH if is_far else rect.position.y
+				_place_square(&"bed", Rect2i(rect.position.x + at - 2, top, 1, BED_BAY_DEPTH))
+	var row := rect.position.y + rect.size.y / 2
+	var x := rect.position.x + _rng.randi_range(2, 3)
+	while x + 2 < rect.end.x:
+		for i in mini(3, rect.end.x - 1 - x):
+			_layout.edges[MapLayout.edge_between(Vector2i(x + i, row - 1), Vector2i(x + i, row))] = MapLayout.Edge.HEDGE
+		x += 5

@@ -2,7 +2,8 @@ extends Node
 ## Dev tool: renders the main moments of the game to res://screenshots/.
 ## Run: godot --audio-driver Dummy --path . res://tools/screenshots.tscn
 ## That shows today's map. Add "-- hospital" or another theme for only pictures of
-## that theme, or "-- hospital 2" for its palette 2.
+## that theme, or "-- hospital 2" for its palette 2. "-- silo" and other
+## plots work like themes.
 
 const BOARD := "user://test_screenshots.json"
 const SETTINGS := "user://test_screenshots.cfg"
@@ -125,11 +126,11 @@ func _ready() -> void:
 
 ## The first seed whose map has this theme, and this palette unless it is -1.
 func _seed_for(theme: String, look: int) -> int:
-	assert(StringName(theme) in MapGenerator.THEMES)
+	assert(StringName(theme) in MapGenerator.THEMES + FarmPlan.PLOTS + HospitalPlan.PLOTS + StationPlan.PLOTS)
 	var map_seed := 0
 	while true:
 		var layout := MapGenerator.generate(map_seed)
-		if layout.theme == theme and (look == -1 or layout.look == look):
+		if theme in [layout.theme, layout.plot] and (look == -1 or layout.look == look):
 			break
 		map_seed += 1
 	print("%s: seed %d" % [theme, map_seed])

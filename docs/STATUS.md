@@ -5,7 +5,9 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 ## Working
 
 - Daily map from the UTC date, plus custom maps by seed, alone or in co-op
-- Three map themes, each with four palettes: farm, hospital and polar station
+- Three map themes, each with four palettes: farm, hospital and polar station. Custom maps can be of a chosen type
+- Three kinds of farm, with L-shaped rooms, stalls, hedges and double doors: a great barn, a silo yard and a corn maze
+- Three kinds of hospital (courtyard, open ward, collapsed corridor) and of station (crashed plane, radar dome, containers)
 - Rounds, eight weapons, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
@@ -22,14 +24,14 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 | Part | Tested by |
 |---|---|
-| Solo play, difficulty | A person: felt about right, on the first indoor maps and again on a farm |
+| Solo play, difficulty | A person: felt about right, on the first indoor maps and again on a farm, before farms were redrawn |
 | Sounds | A person listened while playing: good, after the melee swing was replaced |
 | Hit marker sounds | Automatic tests, and measured against the gunshots. **Not** yet judged by a person |
 | Footsteps | Automatic tests, and a person while playing: good, after the tile and metal steps were replaced |
 | Surfaces and lighting | Screenshots of every theme, and a frame takes the GPU about half as long again (0.9 to 1.3 ms on an RTX 5070 Ti). A person played with them and it seemed good. **Not** tried on a slower PC |
 | Map generation | Automatic checks on 2,000 maps |
-| Farm look | Screenshots only |
-| Hospital and station | Automatic tests, bots and screenshots. Floor area, windows and door prices are close to the farm's. **Not** yet played or judged by a person |
+| The three kinds of farm | Automatic tests, including zombies chasing into every room, and screenshots. Floor area, windows and door prices are close to the old farms'. A person played them on 2026-12-28: they played well. Difficulty was not judged separately |
+| The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. **Not** yet played or judged by a person |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | Character models, hands, zombie walks and swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
@@ -55,13 +57,14 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 Suggestions, not decisions. Roughly in order of value:
 
-1. **Play a hospital and a station,** to judge how they look and whether they are as hard as a farm.
-2. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
-3. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
+1. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
+2. **Upper floors,** maybe, if maps should get more varied still. Pathfinding cannot do them yet.
+3. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
+4. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
    and include the licence notices described in ASSETS.md.
-4. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
-5. **Music,** as CC0 recordings.
-6. **Easier joining,** such as invite codes, so hosts need not forward a port.
+5. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
+6. **Music,** as CC0 recordings.
+7. **Easier joining,** such as invite codes, so hosts need not forward a port.
 
 ## Where to change things
 

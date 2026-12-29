@@ -26,10 +26,12 @@ const YELLOW := Color(0.78, 0.6, 0.1)
 const ORANGE := Color(0.78, 0.33, 0.08)
 const OLIVE := Color(0.3, 0.34, 0.24)
 ## How high each roof bulges above its walls.
-const RISE := {&"living": 1.5, &"science": 1.5, &"tunnel": 0.9, &"plant": 1.3}
+const RISE := {&"living": 1.5, &"science": 1.5, &"tunnel": 0.9, &"plant": 1.3, &"wreck": 1.5}
+const HULL := Color(0.8, 0.82, 0.84)
 const LAMPS := {
 	&"bunks": LAMP, &"mess": LAMP, &"lab": Color(0.8, 0.93, 1.0), &"radio": Color(0.7, 0.88, 1.0),
 	&"tunnel": Color(1.0, 0.84, 0.6), &"generator": Color(1.0, 0.6, 0.34),
+	&"fuselage": Color(1.0, 0.55, 0.4),
 }
 ## Metres a snowflake falls each second, and how long it lasts.
 const FALL := 1.4
@@ -48,14 +50,19 @@ func _init(map: MapBuilder, layout: MapLayout) -> void:
 # --- Rooms ---
 
 func _build_room(i: int) -> void:
-	var room := _layout.rooms[i]
+	var parts := _layout.parts(i)
+	for n in parts.size():
+		_build_part(i, parts[n], n == 0)
+
+
+func _build_part(i: int, room: Rect2i, is_main: bool) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
 	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
 	Shapes.box(_map, size + Vector3.UP * 0.04, middle + Vector3.DOWN * 0.02, _floor(kind))
 	if _layout.building_of[i] == MapLayout.OUTSIDE:
 		_snowfall(middle, size - Vector3(1.6, 0, 1.6), 1.1)
-		if kind == &"pad":
+		if kind == &"pad" and is_main:
 			_paint_pad(middle, size)
 			_build_floodlights(middle, size)
 		return
@@ -83,7 +90,7 @@ func _floor(kind: StringName) -> Material:
 	match kind:
 		&"pad":
 			return _ground(Color(0.62, 0.65, 0.7))
-		&"depot":
+		&"depot", &"ice":
 			return _ground((_palette.ground as Color).darkened(0.12))
 		&"bunks", &"mess":
 			return Patterns.material(&"floorboards", Color(0.46, 0.36, 0.26))
@@ -94,7 +101,7 @@ func _floor(kind: StringName) -> Material:
 
 func footing(kind: StringName) -> StringName:
 	match kind:
-		&"", &"pad", &"depot":
+		&"", &"pad", &"depot", &"ice":
 			return &"snow"
 		&"bunks", &"mess":
 			return &"wood"
@@ -123,10 +130,14 @@ func _paint_pad(middle: Vector3, size: Vector3) -> void:
 	Shapes.box(_map, front * 0.4 + side * 1.4 + Vector3.UP * 0.01, middle + Vector3.UP * 0.012, SNOW)
 
 
-## On two opposite corners, inside posts that are already in the way.
+## On two corners, inside posts that are already in the way. Opposite ones if possible.
 func _build_floodlights(middle: Vector3, size: Vector3) -> void:
-	for way: float in [-1.0, 1.0]:
-		var corner := middle + Vector3(size.x, 0, size.z) / 2 * way
+	var posts: Array[Vector3] = []
+	for way: Vector3 in [Vector3(1, 0, 1), Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1)]:
+		var spot := middle + size * way / 2
+		if _has_post(Vector2i((Vector2(spot.x, spot.z) / CELL).round())):
+			posts.append(spot)
+	for corner: Vector3 in posts.slice(0, 2):
 		var inward := (middle - corner).normalized()
 		Shapes.cylinder(_map, 0.09, 4.6, corner + Vector3.UP * 2.3, DARK)
 		var head := Node3D.new()
@@ -140,8 +151,16 @@ func _build_floodlights(middle: Vector3, size: Vector3) -> void:
 		_light(_map, corner + inward * 0.9 + Vector3.UP * 4.3, 16.0, 3.6, FLOOD)
 
 
+## True where a wall or fence meets this corner of the grid.
+func _has_post(corner: Vector2i) -> bool:
+	return [Vector3i(corner.x - 1, corner.y, 0), Vector3i(corner.x - 1, corner.y - 1, 0),
+			Vector3i(corner.x, corner.y - 1, 1), Vector3i(corner.x - 1, corner.y - 1, 1)].any(func(edge: Vector3i) -> bool: return _layout.edges.has(edge))
+
+
 func _inner_wall(kind: StringName) -> Material:
 	match kind:
+		&"fuselage":
+			return Patterns.material(&"grain", HULL.darkened(0.12))
 		&"bunks", &"mess":
 			return Patterns.material(&"planks", Color(0.6, 0.47, 0.33))
 		&"lab":
@@ -152,6 +171,8 @@ func _inner_wall(kind: StringName) -> Material:
 # --- Outside ---
 
 func _siding(kind: StringName) -> Material:
+	if kind == &"wreck":
+		return Patterns.material(&"grain", HULL)
 	return Patterns.material(&"corrugated", METAL.darkened(0.1) if kind == &"tunnel" else _palette.hut)
 
 
@@ -183,7 +204,12 @@ func door(node: Node3D, width: float, height: float) -> void:
 
 
 func _build_roof(building: Dictionary) -> void:
-	var rect: Rect2i = building.rect
+	_add_roof(building.kind, building.rect, true)
+	for wing: Rect2i in building.wings:
+		_add_roof(building.kind, wing, false)
+
+
+func _add_roof(kind: StringName, rect: Rect2i, is_main: bool) -> void:
 	var size := Vector2(rect.size) * CELL
 	var node := Node3D.new()
 	node.position = Vector3(rect.position.x * CELL + size.x / 2, HEIGHT, rect.position.y * CELL + size.y / 2)
@@ -192,17 +218,43 @@ func _build_roof(building: Dictionary) -> void:
 	_map.ceiling.add_child(node)
 	var length := maxf(size.x, size.y) + 0.24
 	var width := minf(size.x, size.y) + 0.24
-	var rise: float = RISE[building.kind]
-	_vault(node, length, width, rise, 0.0, PI, _siding(building.kind))
+	# A bay is lower than the hut it belongs to.
+	var rise: float = RISE[kind] * (1.0 if is_main else 0.7)
+	_vault(node, length, width, rise, 0.0, PI, _siding(kind))
+	if kind == &"wreck":
+		_dress_wreck(node, length, width, rise)
+		return
 	_vault(node, length + 0.2, width + 0.24, rise + 0.16, PI * 0.2, PI * 0.8, _ground(SNOW))
-	if building.kind == &"tunnel":
+	if kind == &"tunnel" or not is_main:
 		return
 	for x: float in [-0.25, 0.3]:
 		Shapes.cylinder(node, 0.16, 1.2, Vector3(length * x, rise + 0.5, 0.3), METAL.darkened(0.2))
 		Shapes.cylinder(node, 0.28, 0.16, Vector3(length * x, rise + 1.1, 0.3), DARK, 0.1)
-	if building.kind == &"science":
+	# The radar has a dome of its own on some maps.
+	if kind == &"science" and _layout.plot != &"dome":
 		Shapes.ball(node, 1.0, Vector3(0, rise + 0.8, 0), SNOW)
 		Shapes.cylinder(node, 0.7, 0.5, Vector3(0, rise + 0.2, 0), METAL)
+
+
+## The wings, tail and stripes of the aeroplane. All of it is over everyone's heads.
+func _dress_wreck(node: Node3D, length: float, width: float, rise: float) -> void:
+	# The tail points to where the pad runs round it.
+	var pad := _layout.annexes[0][0] as Rect2i
+	var towards := Vector3(pad.get_center().x * CELL, 0, pad.get_center().y * CELL) - node.position
+	var tail := signf(towards.dot(node.basis.x))
+	Shapes.box(node, Vector3(2.0, 3.0, 0.16), Vector3(tail * (length / 2 - 1.1), rise + 1.1, 0), ORANGE)
+	Shapes.box(node, Vector3(1.4, 0.12, 6.0), Vector3(tail * (length / 2 - 0.9), rise * 0.75, 0), HULL.darkened(0.1))
+	for side: float in [-1.0, 1.0]:
+		Shapes.box(node, Vector3(length, 0.18, 0.04), Vector3(0, -0.3, side * (width / 2 - 0.05)), ORANGE)
+		# Windows, above the doors and right through the wall.
+		var count := floori(length / 1.5)
+		for n in count:
+			Shapes.box(node, Vector3(0.42, 0.28, 0.3), Vector3(length * ((n + 0.5) / count - 0.5), -0.72, side * (width / 2 - 0.12)), DARK)
+		# One wing still points up. The other sags, but stays above head height.
+		var wing := Shapes.box(node, Vector3(2.6, 0.18, 5.0), Vector3(-tail * length * 0.12, 0.45, side * (width / 2 + 2.3)), HULL.darkened(0.08))
+		wing.rotation.x = -0.16 if side > 0 else 0.05
+		var engine := Shapes.cylinder(node, 0.42, 1.8, Vector3(-tail * (length * 0.12 + 0.5), 0.35, side * (width / 2 + 1.9)), METAL)
+		engine.rotation.z = PI / 2
 
 
 ## A rounded roof whose ridge runs along local X, between two angles.
@@ -248,6 +300,31 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			Shapes.box(node, Vector3(0.6, 0.06, 0.24), Vector3(0.36, 4.13, 0), _glow(FLOOD)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_light(node, Vector3(0.4, 3.9, 0), 12.0, 2.0, FLOOD)
 			return Vector3(0.3, 4.2, 0.3)
+		&"radome":
+			_radome(node)
+			return Vector3(7.0, 6.0, 7.0)
+		&"stack", &"stack_lamp":
+			_stack(node, kind == &"stack_lamp")
+			return Vector3(2.98, 4.0, 1.48)
+		&"seats":
+			for z: float in [-0.3, 0.3]:
+				Shapes.box(node, Vector3(0.55, 0.14, 0.52), Vector3(0, 0.45, z), Color(0.2, 0.27, 0.4))
+				Shapes.box(node, Vector3(0.14, 0.8, 0.52), Vector3(-0.3, 0.8, z), Color(0.2, 0.27, 0.4))
+				Shapes.box(node, Vector3(0.16, 0.2, 0.36), Vector3(-0.31, 1.15, z), SNOW.darkened(0.15))
+			Shapes.box(node, Vector3(0.5, 0.38, 0.9), Vector3(0, 0.19, 0), DARK)
+			return Vector3(0.85, 1.25, 1.15)
+		&"engine":
+			Shapes.cylinder(node, 0.6, 2.0, Vector3(0, 0.55, 0), HULL).rotation.z = PI / 2
+			Shapes.cylinder(node, 0.62, 0.2, Vector3(0.95, 0.55, 0), ORANGE).rotation.z = PI / 2
+			Shapes.cylinder(node, 0.5, 0.06, Vector3(1.06, 0.55, 0), DARK).rotation.z = PI / 2
+			for turn in 4:
+				Shapes.box(node, Vector3(0.05, 1.0, 0.14), Vector3(1.1, 0.55, 0), METAL).rotation.x = turn * PI / 4 + 0.2
+			return Vector3(2.3, 1.15, 1.25)
+		&"wreckage":
+			for n in 5:
+				var sheet := Shapes.box(node, Vector3(0.9 - n * 0.1, 0.05, 0.7), Vector3((_hash(n, 3) - 0.5) * 0.3, 0.12 + n * 0.17, (_hash(n, 4) - 0.5) * 0.3), HULL if n % 2 == 0 else ORANGE.darkened(0.2))
+				sheet.rotation = Vector3(_hash(n, 1) - 0.5, n * 1.1, _hash(n, 2) - 0.5)
+			return Vector3(1.1, 0.95, 1.1)
 		&"snowcat":
 			_snowcat(node)
 			return Vector3(2.8, 1.75, 1.4)
@@ -395,6 +472,43 @@ static func _tank() -> StandardMaterial3D:
 	return _tank_glass
 
 
+func round_props() -> Array:
+	return [&"radome"]
+
+
+## A white ball of panels on a round base, with a red light on top.
+func _radome(node: Node3D) -> void:
+	Shapes.cylinder(node, 3.5, 1.3, Vector3(0, 0.65, 0), Patterns.material(&"corrugated", _palette.hut))
+	Shapes.cylinder(node, 3.55, 0.16, Vector3(0, 1.3, 0), METAL.darkened(0.3))
+	Shapes.ball(node, 3.5, Vector3(0, 2.7, 0), HULL.lightened(0.3))
+	# Seams between the panels.
+	for turn in 6:
+		var seam := Shapes.cylinder(node, 3.52, 0.05, Vector3(0, 2.7, 0), METAL)
+		seam.rotation = Vector3(PI / 2, turn * PI / 6, 0)
+	Shapes.cylinder(node, 3.53, 0.06, Vector3(0, 2.7, 0), METAL)
+	Shapes.ball(node, 0.14, Vector3(0, 6.3, 0), _glow(Color(1.0, 0.12, 0.08)))
+	for way: float in [-1.0, 1.0]:
+		Shapes.box(node, Vector3(0.5, 0.2, 0.14), Vector3(0, 1.62, way * 3.4), _glow(FLOOD)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Two containers, one on the other and not quite in line.
+func _stack(node: Node3D, has_lamp: bool) -> void:
+	const PAINTS: Array[Color] = [Color(0.22, 0.38, 0.5), Color(0.55, 0.2, 0.13), Color(0.55, 0.47, 0.2), Color(0.25, 0.4, 0.3)]
+	var salt := roundi(node.position.x * 3 + node.position.z * 5)
+	for level in 2:
+		var paint := PAINTS[int(_hash(salt, level + 1) * 4)]
+		var slide := (0.03 if _hash(level, salt) > 0.5 else -0.03) * level
+		Shapes.box(node, Vector3(2.88, 1.85, 1.36), Vector3(slide, 0.97 + level * 1.95, 0), Patterns.material(&"corrugated", paint))
+		for x: float in [-1.42, 1.42]:
+			for z: float in [-0.67, 0.67]:
+				Shapes.box(node, Vector3(0.1, 1.94, 0.1), Vector3(x + slide, 0.97 + level * 1.95, z), paint.darkened(0.35))
+	Shapes.box(node, Vector3(2.86, 0.1, 1.34), Vector3(0, 3.93, 0), SNOW)
+	if has_lamp:
+		for side: float in [-1.0, 1.0]:
+			Shapes.box(node, Vector3(0.6, 0.24, 0.1), Vector3(0, 3.6, side * 0.74), _glow(FLOOD)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_light(node, Vector3(0, 3.4, side * 1.0), 11.0, 2.0, FLOOD)
+
+
 func _snowcat(node: Node3D) -> void:
 	for z: float in [-0.5, 0.5]:
 		Shapes.box(node, Vector3(2.7, 0.42, 0.36), Vector3(0, 0.26, z), DARK)
@@ -417,8 +531,9 @@ func _build_land() -> void:
 	var extent := Vector3(_layout.size.x, 0, _layout.size.y) * CELL
 	var middle := extent / 2
 	var bounds := _layout.rooms[0]
-	for room in _layout.rooms:
-		bounds = bounds.merge(room)
+	for i in _layout.rooms.size():
+		for part in _layout.parts(i):
+			bounds = bounds.merge(part)
 	var from := Vector3(bounds.position.x, 0, bounds.position.y) * CELL
 	var to := Vector3(bounds.end.x, 0, bounds.end.y) * CELL
 	# Snow falls in a ring around the huts, never through a roof.
@@ -448,7 +563,8 @@ func _build_land() -> void:
 			Shapes.cylinder(_map, 0.04, 2.0, at + Vector3.UP, DARK)
 			Shapes.box(_map, Vector3(0.4, 0.26, 0.04), at + Vector3(0.22, 1.85, 0), ORANGE)
 	_mast(gate + side * 15.0 + front * 1.0)
-	_wreck(gate - side * 15.0 + front * 6.0)
+	if _layout.plot != &"plane":
+		_wreck(gate - side * 15.0 + front * 6.0)
 
 
 ## Flakes over open ground only: size is the area they fall on.

@@ -89,6 +89,20 @@ func _fence_post(_at: Vector3) -> void:
 	pass
 
 
+## One cell of a low rail inside a room, or of a hedge.
+func _rail(_edge: Vector3i, _at: Vector3, _top: float) -> void:
+	pass
+
+
+func _hedge(_edge: Vector3i, _at: Vector3, _top: float) -> void:
+	pass
+
+
+## Props that are round, so that nobody bumps into corners that are not there.
+func round_props() -> Array:
+	return []
+
+
 ## The colour of corners and door frames.
 func _trim() -> Color:
 	return Color.WHITE
@@ -208,6 +222,13 @@ func _waver(lamp: OmniLight3D, salt: int) -> void:
 func wall(edge: Vector3i, bottom: float, top: float) -> void:
 	var at := MapLayout.edge_center(edge)
 	var across := Vector3.RIGHT if edge.z == 0 else Vector3.BACK
+	match _layout.edges[edge]:
+		MapLayout.Edge.RAIL:
+			_rail(edge, at, top)
+			return
+		MapLayout.Edge.HEDGE:
+			_hedge(edge, at, top)
+			return
 	if _layout.is_fence(edge):
 		_fence(edge, at, top)
 		return
@@ -244,9 +265,10 @@ func door(node: Node3D, width: float, height: float) -> void:
 
 ## Trims the corners and openings of buildings, and stands posts along fences.
 func post(at: Vector3, edges: Array) -> void:
-	var walls := edges.filter(func(edge: Vector3i) -> bool: return not _layout.is_fence(edge))
+	var walls := edges.filter(func(edge: Vector3i) -> bool: return not _layout.is_fence(edge) and not _layout.is_inner_barrier(edge))
 	if walls.is_empty():
-		_fence_post(at)
+		if not edges.all(func(edge: Vector3i) -> bool: return _layout.edges[edge] == MapLayout.Edge.HEDGE):
+			_fence_post(at)
 		return
 	for axis in 2:
 		var straight := walls.filter(func(edge: Vector3i) -> bool: return edge.z == axis and _layout.edges[edge] == MapLayout.Edge.WALL)
