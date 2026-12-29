@@ -46,6 +46,12 @@ static func glow_material() -> StandardMaterial3D:
 	return _glow
 
 
+## Stretches what was drawn so far along its length.
+func lengthen(factor: float) -> void:
+	for i in _corners.size():
+		_corners[i].y *= factor
+
+
 ## Adds what was drawn so far to the mesh as one surface.
 func commit(mesh: ArrayMesh, look: Material) -> void:
 	var arrays := []

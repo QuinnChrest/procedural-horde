@@ -10,7 +10,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Three kinds of hospital (courtyard, open ward, collapsed corridor) and of station (crashed plane, radar dome, containers)
 - Rounds, 24 weapons of which each map has its own few, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
-- Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
+- Low-poly clothed characters: six zombie outfits, five ways of walking (one drags a leg), some with an arm missing, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
+- Running puts the gun down, so nobody can shoot until they slow to a walk. Your gun and view sway when walking, and more when running
 - Zombies dig themselves out of the ground, in earth, snow or tarmac, and climb over window sills one at a time
 - Downing and reviving; co-op for up to four over the network
 - Local leaderboards, and an online server that is ready to host
@@ -18,7 +19,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Surfaces with grain, bumps, shine, stains and wear, and rooms lit in the colour of their own lamps
 - Recorded sound for every event, with a volume slider in the settings
 - A hit marker sound when you hit a zombie, with a ring for headshots
-- Settings in the menu and pause screen: volume, field of view, mouse sensitivity, inverting each mouse axis, an FPS counter, and the shape, colour and size of the crosshair
+- Settings in the menu and pause screen: every key and mouse button except Esc, volume, field of view, mouse sensitivity, inverting each mouse axis, an FPS counter, and the shape, colour and size of the crosshair
 - Ultrawide screens show more at the sides, with the menu and HUD kept towards the middle
 
 ## How far each part has been tested
@@ -32,11 +33,14 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | Surfaces and lighting | Screenshots of every theme, and a frame takes the GPU about half as long again (0.9 to 1.3 ms on an RTX 5070 Ti). A person played with them and it seemed good. **Not** tried on a slower PC |
 | Map generation | Automatic checks on 2,000 maps |
 | The three kinds of farm | Automatic tests, including zombies chasing into every room, and screenshots. Floor area, windows and door prices are close to the old farms'. A person played them on 2026-12-28: they played well. Difficulty was not judged separately |
-| The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. **Not** yet played or judged by a person |
+| The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. A person played a hospital on 2026-12-28 and found the ambulance far too small and the parking lines senseless; both have been redone since. **Not** otherwise judged by a person |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | The 16 guns added after the first eight, and drawing guns per map | Automatic tests and screenshots. Their damage was set close to the first eight by arithmetic. **Not** yet played or judged by a person, nor their borrowed sounds |
-| Character models, hands, zombie walks and swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
+| Character models, hands and zombie swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
+| Zombie walks redrawn on 2026-12-28, the leg-dragger and missing arms | Automatic tests and screenshots, and a person in the gun range on 2026-12-28: good |
+| No shooting while running, the lowered gun, and sway | Automatic tests, also between two peers, and a person in the gun range on 2026-12-28: good. Whether it makes the game harder is **not** yet judged |
+| Changing the controls | Automatic tests and screenshots. **Not** yet tried by a person |
 | Zombies digging out and climbing in | Automatic tests, and screenshots of all three themes. Digging out delays each zombie by 1.4 seconds; climbing takes as long as before. **Not** yet judged by a person |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
 | Co-op difficulty | Nobody yet |
@@ -88,6 +92,7 @@ Suggestions, not decisions. Roughly in order of value:
 | How characters stand, walk, swing, climb and dig themselves out | `scripts/actors/figure.gd` |
 | Where hands hold each gun | `grip`, `support` and `fetch` in `scripts/weapons/gun_designs.gd` |
 | Settings, and what they start at | `scripts/game/view_settings.gd`, `scripts/ui/settings_list.gd` |
+| Actions, and the keys they start with | `scripts/game/controls.gd` |
 | How the crosshair is drawn, and what it starts as | `scripts/ui/crosshair.gd` |
 | How surfaces are drawn | `scripts/map/patterns.gd` |
 | What each floor sounds like | `footing` in each theme's look |

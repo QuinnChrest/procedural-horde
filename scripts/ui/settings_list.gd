@@ -25,6 +25,7 @@ func _init() -> void:
 	use_hidden_tabs_for_min_size = true
 	_add_general(_page("General"))
 	_add_crosshair(_page("Crosshair"))
+	_page("Controls").add_child(KeyBinds.new())
 	_show_current()
 	visibility_changed.connect(_show_current)
 

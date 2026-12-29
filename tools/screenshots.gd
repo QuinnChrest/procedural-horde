@@ -39,6 +39,8 @@ func _ready() -> void:
 	var settings := _main.menu._settings.get_child(0) as SettingsList
 	settings.current_tab = 1
 	await _shoot("1_crosshair")
+	settings.current_tab = 2
+	await _shoot("1_controls")
 	settings.current_tab = 0
 	ViewSettings.show_fps = false
 	_main.menu._show_settings(false)
@@ -70,6 +72,8 @@ func _ready() -> void:
 	await _shoot("2_paused")
 	_main.panel._settings.current_tab = 1
 	await _shoot("2_paused_crosshair")
+	_main.panel._settings.current_tab = 2
+	await _shoot("2_paused_controls")
 	_main._set_paused(false)
 	game.state.time_left = 0.01
 	await get_tree().create_timer(0.2).timeout
@@ -154,8 +158,11 @@ func _shoot_map(prefix: String) -> void:
 	add_child(overhead)
 	var centre := Vector3(game.layout.size.x, 0, game.layout.size.y) * MapLayout.CELL / 2
 	var ahead := Vector3(game.layout.front.x, 0, game.layout.front.y)
-	overhead.look_at_from_position(centre + ahead * 34 + Vector3.UP * 26, centre)
 	overhead.make_current()
+	var yard := (MapLayout.cell_center(game.layout.rooms[0].position) + MapLayout.cell_center(game.layout.rooms[0].end - Vector2i.ONE)) / 2
+	overhead.look_at_from_position(yard + ahead * 9 + Vector3(ahead.z, 0, ahead.x) * 6 + Vector3.UP * 8, yard)
+	await _shoot(prefix + "yard")
+	overhead.look_at_from_position(centre + ahead * 34 + Vector3.UP * 26, centre)
 	await _shoot(prefix + "outside")
 	game.builder.ceiling.visible = false
 	overhead.look_at_from_position(centre + Vector3(0, 44, 10), centre)

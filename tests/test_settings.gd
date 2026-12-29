@@ -20,14 +20,124 @@ func before_each() -> void:
 	DirAccess.remove_absolute(SETTINGS)
 	ViewSettings.apply_saved()
 	Crosshair.apply_saved()
+	Controls.apply_saved()
 	_list = SettingsList.new()
 	add_child_autofree(_list)
 
 
 func after_each() -> void:
 	DirAccess.remove_absolute(SETTINGS)
+	Controls.apply_saved()
 	ViewSettings.apply_saved()
 	Crosshair.apply_saved()
+
+
+func _press(event: InputEvent) -> void:
+	event.pressed = true
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	var up := event.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	Input.flush_buffered_events()
+
+
+func _press_key(key: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	_press(event)
+
+
+func _press_button(button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	_press(event)
+
+
+func _open_binds() -> KeyBinds:
+	_list.current_tab = 2
+	return _list.find_children("*", "KeyBinds", true, false)[0]
+
+
+func _is_bound(action: StringName, key: Key) -> bool:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = true
+	return event.is_action_pressed(action)
+
+
+func test_every_action_is_listed_with_its_keys() -> void:
+	assert_eq(Controls.TITLES.keys(), Controls.DEFAULTS.keys())
+	var page := _open_binds()
+	assert_eq(page._buttons[&"use"][0].text, "E")
+	assert_eq(page._buttons[&"use"][1].text, "-")
+	assert_eq(page._buttons[&"swap"][1].text, "Wheel down")
+	assert_eq(Hud.hint(), "WASD move   Shift run   Left click shoot   R reload   V melee   E use   1/2/Q weapons   F torch   Esc menu")
+
+
+func test_a_new_key_works_at_once_and_is_kept() -> void:
+	var page := _open_binds()
+	page._buttons[&"use"][0].pressed.emit()
+	assert_eq(page._buttons[&"use"][0].text, "...")
+	_press_key(KEY_G)
+	assert_eq(page._buttons[&"use"][0].text, "G")
+	assert_true(_is_bound(&"use", KEY_G))
+	assert_false(_is_bound(&"use", KEY_E))
+	assert_eq(Controls.title(&"use"), "G")
+	_press_key(KEY_H)
+	assert_true(_is_bound(&"use", KEY_G), "only the first key counts")
+	Controls.binds = Controls.DEFAULTS.duplicate(true)
+	Controls.apply_saved()
+	assert_true(_is_bound(&"use", KEY_G), "after a restart")
+
+
+func test_a_key_only_ever_does_one_thing() -> void:
+	var page := _open_binds()
+	page._buttons[&"melee"][1].pressed.emit()
+	_press_key(KEY_R)
+	assert_true(_is_bound(&"melee", KEY_R))
+	assert_true(_is_bound(&"melee", KEY_V), "the other slot is kept")
+	assert_false(_is_bound(&"reload", KEY_R))
+	assert_eq(page._buttons[&"reload"][0].text, "-")
+	assert_string_contains(page._note.text, "Reload")
+	assert_eq(Controls.title(&"reload"), "(no key)")
+
+
+func test_escape_cancels_and_delete_clears() -> void:
+	var page := _open_binds()
+	page._buttons[&"reload"][0].pressed.emit()
+	_press_key(KEY_ESCAPE)
+	assert_eq(page._buttons[&"reload"][0].text, "R")
+	assert_true(_is_bound(&"pause", KEY_ESCAPE))
+	page._buttons[&"reload"][0].pressed.emit()
+	_press_key(KEY_DELETE)
+	assert_false(_is_bound(&"reload", KEY_R))
+	page._buttons[&"reload"][0].pressed.emit()
+	_list.hide()
+	_press_key(KEY_T)
+	assert_false(_is_bound(&"reload", KEY_T), "closing the settings cancels")
+
+
+func test_the_wheel_cannot_be_held() -> void:
+	var page := _open_binds()
+	page._buttons[&"sprint"][0].pressed.emit()
+	_press_button(MOUSE_BUTTON_WHEEL_UP)
+	assert_eq(Controls.title(&"sprint"), "Shift")
+	_press_button(MOUSE_BUTTON_XBUTTON1)
+	assert_eq(Controls.title(&"sprint"), "Mouse 4", "still waiting for one that will do")
+	page._buttons[&"melee"][0].pressed.emit()
+	_press_button(MOUSE_BUTTON_WHEEL_UP)
+	assert_eq(Controls.title(&"melee"), "Wheel up")
+
+
+func test_controls_can_be_reset_and_bad_files_are_ignored() -> void:
+	Controls.bind(&"use", 0, "key:%d" % KEY_G)
+	Controls.reset()
+	assert_eq(Controls.binds, Controls.DEFAULTS)
+	for bad: Variant in ["key:71", ["key:71"], ["key:71", 5], ["junk", ""], ["key:x", ""], ["key:%d" % KEY_ESCAPE, ""]]:
+		Settings.write(Controls.SECTION, "use", bad)
+		Controls.apply_saved()
+		assert_eq(Controls.binds[&"use"], Controls.DEFAULTS[&"use"], str(bad))
 
 
 func test_choices_are_kept() -> void:

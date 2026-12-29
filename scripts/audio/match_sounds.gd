@@ -234,7 +234,7 @@ func _physics_process(delta: float) -> void:
 	var seen: Dictionary[int, Dictionary] = {}
 	for id in _match.players:
 		var player := _match.players[id]
-		if player.state().is_up() and _is_step(player, delta, seen, 0.9, 0.2):
+		if player.state().is_up() and _is_step(player, delta, seen, Player.STEP, Player.STEP_REACH):
 			_step(player.global_position, id == _match.local_id(), FRIEND_STEP, 1.0)
 	for id in _match.zombies:
 		var zombie := _match.zombies[id]

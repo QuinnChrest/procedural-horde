@@ -88,6 +88,65 @@ func test_shot_damages_and_pays_then_kills() -> void:
 	assert_eq(game.state.players[1].headshots, 1)
 
 
+func test_the_gun_goes_down_to_run_and_a_click_waits_for_it() -> void:
+	_begin(3)
+	var player := game.local_player()
+	# Its command stays as set here.
+	player.bot = StillBot.new()
+	await wait_physics_frames(30)
+	var mag: int = player.state().weapon().mag
+	var up := player._gun.position
+	for move: Vector2 in [Vector2(1, 0), Vector2(0, 1), Vector2.ZERO]:
+		player.command.set_from(move, 0.0, 0.0, true)
+		assert_false(player.is_running(), "only forwards")
+	player.command.set_from(Vector2(0, -1), 0.0, 0.0, true)
+	assert_true(player.is_running())
+	player.hold_trigger(true, true)
+	player.hold_trigger(false, false)
+	await wait_physics_frames(40)
+	assert_gt(player._gun.position.distance_to(up), 0.06, "gun is down")
+	game.pull_trigger(true)
+	assert_eq(player.state().weapon().mag, mag, "no shots while running")
+	player.command.set_from(Vector2.ZERO, 0.0, 0.0, true)
+	player.hold_trigger(false, false)
+	await wait_physics_frames(2)
+	player.hold_trigger(true, true)
+	player.hold_trigger(false, false)
+	assert_eq(player.state().weapon().mag, mag, "not up yet")
+	await wait_physics_frames(15)
+	player.hold_trigger(false, false)
+	assert_eq(player.state().weapon().mag, mag - 1, "the click was kept")
+	player.hold_trigger(false, false)
+	assert_eq(player.state().weapon().mag, mag - 1, "once")
+
+
+## Sway is for show: shots must still land where the crosshair points.
+func test_sway_grows_with_speed_and_never_turns_the_aim() -> void:
+	_begin(3)
+	var player := game.local_player()
+	player.bot = StillBot.new()
+	var strides := {}
+	for sprint: bool in [false, true]:
+		player.teleport(MapLayout.cell_center(game.layout.spawn_cell))
+		var most := 0.0
+		for i in 60:
+			# Back and forth over the same floor.
+			if i % 20 == 0:
+				player.command.set_from(Vector2(0, -1), PI * (i / 20), 0.1, sprint)
+			await wait_physics_frames(1)
+			# It moves once a frame, which may not have come round yet.
+			player._place_camera(0.0)
+			most = maxf(most, player._effort)
+			assert_almost_eq(-player.camera.global_basis.z, -player.command.aim_basis().z, Vector3.ONE * 0.001)
+			assert_lt(player.camera.global_position.distance_to(player.get_global_transform_interpolated().origin + Vector3.UP * Player.EYE), 0.06)
+		strides[sprint] = most
+	assert_gt(strides[false], 0.6)
+	assert_gt(strides[true], strides[false] * 1.6)
+	player.command.set_from(Vector2.ZERO, 0.0, 0.0, false)
+	await wait_physics_frames(60)
+	assert_lt(player._effort, 0.02, "still when standing")
+
+
 func test_keyboard_walks_and_buys_a_door() -> void:
 	_begin(3)
 	var door := game.layout.doors[0]
@@ -162,6 +221,11 @@ func test_aiming_at_any_visible_part_of_the_head_is_a_headshot() -> void:
 		var hits := []
 		game._trace(player, -player.command.aim_basis().z, 10.0, hits)
 		assert_eq(hits, [[zombie.zombie_id, true]], "offset %.2f" % offset)
+
+
+class StillBot extends Bot:
+	func think(_player: Player, _game: GameMatch) -> void:
+		pass
 
 
 class PressingBot extends Bot:

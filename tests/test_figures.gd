@@ -25,7 +25,7 @@ func test_zombie_heads_stay_where_headshots_count() -> void:
 	var cap := Vector3(0, 0.82 + 0.8 - Zombie.RADIUS, 0)
 	var lowest := INF
 	var furthest := 0.0
-	# Every outfit with every walk.
+	# Every outfit with every walk, dragging either leg.
 	for id in Outfits.ZOMBIES.size() * Figure.GAITS.size():
 		var figure := _zombie(id)
 		for speed: float in [0.0, 1.6, 4.7]:
@@ -45,17 +45,78 @@ func test_zombie_heads_stay_where_headshots_count() -> void:
 
 func test_feet_stay_on_the_ground() -> void:
 	var figure := _zombie(1)
-	for habit in Figure.GAITS.size():
+	# Twice over, for the leg-dragger's other leg.
+	for habit in Figure.GAITS.size() * 2:
 		for speed: float in [0.0, 1.6, 4.7]:
 			for phase in PHASES:
 				figure._pace = Vector3(0, 0, -speed)
 				figure._stride = phase / float(PHASES)
 				figure.shamble(0.0, habit, 0.0)
-				var lowest := INF
+				var heights: Array[float] = []
 				for foot: StringName in [&"foot_l", &"foot_r"]:
+					var lowest := INF
 					for corner in _corners(figure, figure._pieces[foot]):
 						lowest = minf(lowest, corner.y)
-				assert_between(lowest, -0.05, 0.07, "%s, speed %.1f, phase %d" % [Figure.GAITS[habit].name, speed, phase])
+					heights.append(lowest)
+				var what := "%s, speed %.1f, phase %d" % [Figure.GAITS[habit % Figure.GAITS.size()].name, speed, phase]
+				# A run leaves the ground for a moment.
+				assert_between(heights.min(), -0.05, 0.12 if speed > 4.0 else 0.05, what)
+				if figure._lame != -1:
+					assert_between(heights[figure._lame], -0.05, 0.05, what + ", lame foot")
+
+
+## The lame leg trails behind the hips and never swings through.
+func test_a_dragged_leg_stays_behind() -> void:
+	var figure := _zombie(1)
+	var seen := {}
+	for habit: int in [2, 7]:
+		assert_true(Figure.GAITS[habit % Figure.GAITS.size()].drags)
+		for speed: float in [1.0, 1.6, 4.7]:
+			for phase in PHASES:
+				figure._pace = Vector3(0, 0, -speed)
+				figure._stride = phase / float(PHASES)
+				figure.shamble(0.0, habit, 0.0)
+				seen[figure._lame] = true
+				assert_gt(figure._footing[figure._lame].origin.z, figure._pieces[&"hips"].position.z, "habit %d, speed %.1f, phase %d" % [habit, speed, phase])
+	assert_eq(seen.size(), 2, "either leg")
+
+
+## Feet on the ground stay where they are, or a walk looks like skating.
+func test_planted_feet_do_not_slide() -> void:
+	var figure := _zombie(1)
+	const TICK := 1.0 / 60.0
+	for speed: float in [1.0, 1.6, 3.0, 4.7]:
+		var slid := 0.0
+		var travelled := 0.0
+		figure._pace = Vector3(0, 0, -speed / Zombie.SIZE)
+		var last := Vector3.INF
+		for i in 240:
+			figure._stride = fposmod(figure._stride + figure._pace.length() * TICK * figure._planted() / figure._step_length(), 1.0)
+			figure.shamble(0.0, 1, 0.0)
+			var at := figure._footing[0].origin * Zombie.SIZE + Vector3(0, 0, -speed * TICK * i)
+			var is_down := figure._stride < figure._planted() * 0.95
+			if is_down and last != Vector3.INF:
+				slid += absf(at.z - last.z)
+				travelled += speed * TICK
+			last = at if is_down else Vector3.INF
+		assert_lt(slid, travelled * 0.03, "speed %.1f" % speed)
+
+
+func test_some_zombies_lack_an_arm_and_strike_with_the_other() -> void:
+	var lost := {}
+	for id in range(1, 8):
+		lost[Outfits.lost_arm(id)] = true
+	assert_eq(lost.size(), 3, "the first seven have whole ones and both kinds")
+	for missing: int in [Arms.LEFT, Arms.RIGHT]:
+		var figure := Figure.create(Outfits.zombie(1), Zombie.SIZE, missing)
+		add_child_autofree(figure)
+		var other := 1 - missing
+		assert_false(figure.arms.hands[missing].visible)
+		assert_false(figure.arms._lowers[missing].visible)
+		assert_true(figure.arms.hands[other].visible)
+		for arm in 2:
+			figure.shamble(0.0, 1, 1.0, Zombie.WINDUP, arm)
+			assert_lt(figure._reached[other].z, figure._reached[missing].z - 0.3, "told to use arm %d" % arm)
 
 
 ## Both hands must be on every gun, wherever it points, and through a reload.
@@ -100,6 +161,37 @@ func test_your_own_wrists_stay_natural() -> void:
 			for side in 2:
 				assert_lt(absf(rad_to_deg(arms.bends[side].x)), 46.0, "%s, reload %.2f, hand %d" % [id, reloading, side])
 				assert_lt(absf(rad_to_deg(arms.bends[side].y)), 41.0, "%s, reload %.2f, hand %d, sideways" % [id, reloading, side])
+		gun.free()
+
+
+## Putting the gun down to run, and swaying at the most it can, keeps both hands on it.
+func test_hands_hold_guns_while_running() -> void:
+	var figure := Figure.create(Outfits.player(0))
+	add_child_autofree(figure)
+	var own := Arms.create(Outfits.player(0), true)
+	add_child_autofree(own)
+	figure._pace = Vector3(0, 0, -Player.SPRINT)
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id)
+		figure.add_child(gun)
+		gun._process(0.0)
+		for down: float in [0.0, 0.5, 1.0]:
+			for step in 8:
+				var what := "%s, down %.1f, step %d" % [id, down, step]
+				var beat := step * TAU / 8.0
+				var sway := lerpf(1.0, Player.RUNNING_SWAY, down)
+				figure._stride = step / 8.0
+				var pitch := Figure.RUNNING_PITCH * down
+				gun.rotation = Vector3(pitch, 0, 0)
+				gun.position = Figure.gun_rest(gun.handling, pitch) + Vector3.DOWN * Figure.RUNNING_DROP * down + Player.sway(beat) * sway
+				figure.aim(0.0, gun, 0.0)
+				_check_wrists(figure.arms, what)
+				assert_lt(figure.arms.stretch[Arms.RIGHT], 0.03, what)
+				assert_lt(figure.arms.stretch[Arms.LEFT], 0.12, what)
+				gun.rotation = Player.own_turn(down) + Player.sway_turn(beat) * sway
+				gun.position = Player.own_hold(id, down) + Player.sway(beat) * sway
+				own.hold(gun, gun.transform, Player.SHOULDERS, Player.ELBOWS)
+				_check_wrists(own, what + ", own view")
 		gun.free()
 
 

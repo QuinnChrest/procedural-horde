@@ -12,8 +12,14 @@ const WAIST := 0.05
 const NECK := 0.49
 const SHOULDER := Vector3(0.192, 0.395, 0)
 const LEG := Outfits.THIGH + Outfits.SHIN
-## Share of each step that a foot spends on the ground.
-const PLANTED := 0.6
+## Share of each stride that a foot spends on the ground, when walking and when running.
+## Below a half, both feet are off the ground at times.
+const PLANTED := 0.62
+const PLANTED_RUNNING := 0.34
+## Share of a step that is in front of the hips when the foot lands. The rest trails.
+const AHEAD := 0.42
+## From the ankle to the ball of the foot, which it rolls over.
+const BALL := 0.16
 ## Moving further than this in one frame is a jump, not a step.
 const JUMP := 1.0
 const GUN_HOLD := Vector3(0.1, -0.1, -0.33)
@@ -30,6 +36,8 @@ var _pace := Vector3.ZERO
 var _stride := 0.0
 ## Length of steps, against normal.
 var _step := 1.0
+## The leg that is dragged, or -1.
+var _lame := -1
 var _time := 0.0
 ## How far the chest is turned to bring the left shoulder forward.
 var _turn := INF
@@ -48,13 +56,13 @@ var _plain := {}
 var _sunk := 0.0
 
 
-static func create(outfit: Dictionary, size := 1.0) -> Figure:
+static func create(outfit: Dictionary, size := 1.0, lost_arm := -1) -> Figure:
 	var figure := Figure.new()
-	figure._build(outfit, size)
+	figure._build(outfit, size, lost_arm)
 	return figure
 
 
-func _build(outfit: Dictionary, size: float) -> void:
+func _build(outfit: Dictionary, size: float, lost_arm: int) -> void:
 	_frame.scale = Vector3.ONE * size
 	_frame.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_frame)
@@ -66,7 +74,7 @@ func _build(outfit: Dictionary, size: float) -> void:
 		_frame.add_child(node)
 		_pieces[piece] = node
 	head = _pieces[&"head"]
-	arms = Arms.create(outfit)
+	arms = Arms.create(outfit, false, lost_arm)
 	_frame.add_child(arms)
 
 
@@ -82,17 +90,43 @@ func _follow(delta: float) -> void:
 	var size := _frame.scale.x
 	var pace := global_basis.orthonormalized().inverse() * moved / delta / size
 	_pace = _pace.lerp(pace, 1.0 - exp(-12.0 * delta))
-	_stride = fposmod(_stride + _pace.length() * delta * PLANTED / _step_length(), 1.0)
+	_stride = fposmod(_stride + _pace.length() * delta * _planted() / _step_length(), 1.0)
 
 
+## How far a foot on the ground is left behind before it lifts. In a whole stride the
+## figure covers this over _planted, which is what sets how quickly it steps.
 func _step_length() -> float:
-	return clampf(0.28 + _pace.length() * 0.13, 0.28, 0.66) * _step
+	return clampf(0.3 + _pace.length() * 0.27, 0.3, 0.85) * _step
+
+
+## How much it runs, from 0 for walking to 1.
+func _running() -> float:
+	return clampf((_pace.length() - 1.8) / 2.4, 0.0, 1.0)
+
+
+func _planted() -> float:
+	return lerpf(PLANTED, PLANTED_RUNNING, _running() * (1.0 if _lame == -1 else 0.55))
+
+
+## How high the body rides: highest over a straight leg when walking, and in mid-air when
+## running. From -1 to 1, twice a stride.
+func _bounce() -> float:
+	var planted := _planted()
+	return cos((_stride - lerpf(planted / 2.0, (planted + 0.5) / 2.0, _running())) * TAU * 2.0)
+
+
+## Share of the way through the sound leg's swing, when the lame one takes the weight.
+func _limp() -> float:
+	return clampf((fposmod(_stride + 0.5 * (1 - _lame), 1.0) - _planted()) / (1.0 - _planted()), 0.0, 1.0)
 
 
 ## Puts the hips in place and the feet on the ground under them.
-func _stand(hips: Transform3D, lift: float, drag := 0.0, wide := 0.0) -> void:
+func _stand(hips: Transform3D, lift: float, wide := 0.0) -> void:
 	_pieces[&"hips"].transform = hips
 	var moving := clampf(_pace.length() / 0.6, 0.0, 1.0)
+	var running := _running()
+	var planted := _planted()
+	var step := _step_length()
 	var heading := _pace.normalized()
 	for side in 2:
 		var end: String = ["_l", "_r"][side]
@@ -100,27 +134,43 @@ func _stand(hips: Transform3D, lift: float, drag := 0.0, wide := 0.0) -> void:
 		var turn := fposmod(_stride + 0.5 * side, 1.0)
 		var along: float
 		var rise := 0.0
-		if turn < PLANTED:
-			along = 0.5 - turn / PLANTED
+		# How much the foot is rolling over its toes, and how far they point up.
+		var roll := 1.0
+		var toes := 0.0
+		var spot := Vector3((HIP.x + 0.015 + wide) * way, Outfits.ANKLE, 0.02 + 0.03 * way)
+		var is_lame := side == _lame
+		if is_lame:
+			# Never comes past the body. It takes the weight for as long as the other foot
+			# is in the air, and is then pulled along the ground after it.
+			var limp := _limp()
+			var pull := fposmod(turn + 0.5, 1.0) / planted
+			along = -(limp if limp > 0.0 else 1.0 - smoothstep(0.0, 1.0, pull)) * minf((1.0 - planted) / planted, 0.45 / step)
+			spot += Vector3(0.05 * way, 0.012 * moving, 0.15)
+		elif turn < planted:
+			var gone := turn / planted
+			along = AHEAD - gone
+			toes = 0.22 * (1.0 - smoothstep(0.0, 0.22, gone))
+			roll = smoothstep(0.35, 0.6, gone)
+			rise = (0.05 + 0.05 * running) * smoothstep(0.6, 1.0, gone)
 		else:
-			var swing := (turn - PLANTED) / (1.0 - PLANTED)
-			along = smoothstep(0.0, 1.0, swing) - 0.5
-			rise = sin(swing * PI)
-		# The dragged foot is the right one. It trails behind, turned out.
-		var dragged := drag * moving if side == 1 else 0.0
-		var high := lift * (1.0 - dragged)
-		var foot := Vector3((HIP.x + 0.015 + wide) * way, Outfits.ANKLE + rise * high * moving, 0.02 + 0.03 * way + 0.07 * dragged)
-		foot += heading * along * _step_length() * moving
+			var swing := (turn - planted) / (1.0 - planted)
+			along = smoothstep(0.0, 1.0, swing) - 1.0 + AHEAD
+			# Kicks up behind when running.
+			rise = (0.05 + 0.05 * running) * (1.0 - swing) + lift * (1.0 + 1.6 * running) * sin(PI * pow(swing, 0.8))
+			roll = 1.0 - smoothstep(0.1, 0.75, swing)
+			toes = 0.22 * smoothstep(0.5, 1.0, swing)
+		var foot := spot + Vector3.UP * rise * moving + heading * along * step * moving
 		var root := hips * (HIP * Vector3(way, 1, 1))
 		# Rather lift a trailing heel than leave the leg short.
 		var flat := Vector2(foot.x - root.x, foot.z - root.z).length()
 		foot.y = maxf(foot.y, root.y - sqrt(maxf(LEG * LEG * 0.995 - flat * flat, 0.01)))
-		var knee := Vector3(0.12 * way, 0, -1)
+		var knee := Vector3((0.5 if is_lame else 0.12) * way, 0, -1)
 		var leg := Arms.solve(root, foot, Outfits.THIGH, Outfits.SHIN, knee)
 		_pieces["thigh" + end].transform = leg[0]
 		_pieces["shin" + end].transform = leg[1]
-		var tip := (foot.y - Outfits.ANKLE) * -2.2 * signf(foot.z - root.z)
-		_footing[side] = Transform3D(Basis.from_euler(Vector3(clampf(tip, -0.7, 0.5), -0.12 * way - 0.6 * dragged, 0)), foot)
+		# The ball of the foot stays down as the heel comes up.
+		var tip := toes * moving - asin(clampf((foot.y - Outfits.ANKLE) / BALL, 0.0, 0.95)) * roll
+		_footing[side] = Transform3D(Basis.from_euler(Vector3(tip, (-0.95 if is_lame else -0.12) * way, 0.25 * way if is_lame else 0.0)), foot)
 		_pieces["foot" + end].transform = _footing[side]
 
 
@@ -133,16 +183,24 @@ func _shoulder(chest: Transform3D, side: int) -> Vector3:
 ## The ways zombies walk. A zombie's id picks one, so every peer sees the same. There are
 ## five so that, with six outfits, every outfit turns up with every walk.
 ##
-## step: length of its steps, against normal. lift: how high feet come. drag: how much
-## less the right foot does. wide: how far apart they are. sway: how much the body turns
-## and rolls. lurch: metres the hips swing over each foot. stoop: radians forwards.
-## loll: how far the head hangs to one side. hang: for each arm, 1 to let it hang and
-## 0 to hold it out. loose: how far a hanging arm swings.
-const WALKER := {name = "Walker", step = 1.1, lift = 0.1, drag = 0.0, wide = 0.0, sway = 0.55, lurch = 0.01, stoop = -0.1, loll = 0.03, hang = [1.0, 1.0], loose = 0.2}
-const SHAMBLER := {name = "Shambler", step = 0.8, lift = 0.05, drag = 0.0, wide = 0.015, sway = 1.2, lurch = 0.018, stoop = -0.21, loll = 0.13, hang = [0.0, 0.0], loose = 0.05}
-const DRAGGER := {name = "Dragger", step = 0.9, lift = 0.09, drag = 1.0, wide = 0.01, sway = 1.0, lurch = 0.02, stoop = -0.18, loll = -0.13, hang = [0.0, 1.0], loose = 0.04}
-const STAGGERER := {name = "Staggerer", step = 0.85, lift = 0.08, drag = 0.3, wide = 0.06, sway = 1.7, lurch = 0.05, stoop = -0.15, loll = 0.1, hang = [1.0, 1.0], loose = 0.1}
-const GAITS: Array[Dictionary] = [SHAMBLER, WALKER, DRAGGER, WALKER, STAGGERER]
+## step: length of its steps, against normal. lift: how high feet come. drags: whether one
+## leg is lame. wide: how far apart the feet are. sway: how much the body turns and rolls.
+## lurch: metres the hips swing over each foot. weave: how far it reels to either side, out
+## of time with its steps. stoop: radians forwards. loll: how far the head hangs to one
+## side. hang: for each arm, 1 to let it hang and 0 to hold it out. loose: how far a
+## hanging arm swings. One that drags its left leg swaps its arms and loll over.
+const WALKER := {name = "Walker", step = 1.05, lift = 0.07, drags = false, wide = 0.0, sway = 0.7, lurch = 0.012, weave = 0.0, stoop = -0.1, loll = 0.03, hang = [1.0, 1.0], loose = 0.2}
+const SHAMBLER := {name = "Shambler", step = 0.78, lift = 0.025, drags = false, wide = 0.015, sway = 1.0, lurch = 0.02, weave = 0.15, stoop = -0.21, loll = 0.13, hang = [0.0, 0.0], loose = 0.05}
+const DRAGGER := {name = "Dragger", step = 0.95, lift = 0.07, drags = true, wide = 0.0, sway = 0.5, lurch = 0.0, weave = 0.0, stoop = -0.18, loll = -0.13, hang = [0.0, 1.0], loose = 0.04}
+const LURCHER := {name = "Lurcher", step = 0.9, lift = 0.05, drags = false, wide = 0.05, sway = 1.7, lurch = 0.05, weave = 0.2, stoop = -0.24, loll = -0.1, hang = [1.0, 0.45], loose = 0.12}
+const STAGGERER := {name = "Staggerer", step = 0.85, lift = 0.08, drags = false, wide = 0.05, sway = 1.3, lurch = 0.035, weave = 1.0, stoop = -0.12, loll = 0.1, hang = [1.0, 1.0], loose = 0.14}
+const GAITS: Array[Dictionary] = [SHAMBLER, WALKER, DRAGGER, LURCHER, STAGGERER]
+
+## The base of the head may move this far about a point, sideways, up and down, and back
+## and forth. The hips give way to keep it there, so that however a body leans, its head
+## stays where shots at it count as headshots.
+const NECK_AT := Vector3(0, 1.462, 0.012)
+const NECK_ROOM := Vector3(0.05, 0.016, 0.03)
 
 ## Seconds into a swing: when the arm is highest, when it lands, when it has swept past,
 ## and when the zombie is ready again. It lands exactly when the host deals the damage.
@@ -157,17 +215,39 @@ const SWING_ENDS := Zombie.WINDUP + 0.45
 func shamble(delta: float, habit: int, near: float, swing := -1.0, arm := Arms.RIGHT) -> void:
 	var gait := GAITS[posmod(habit, GAITS.size())]
 	_step = gait.step
+	_lame = -1
+	if gait.drags:
+		_lame = Arms.RIGHT if posmod(habit / GAITS.size(), 2) == 0 else Arms.LEFT
+	if arm == arms.lost:
+		arm = 1 - arm
 	_posed = 0.0
 	_sunk = 0.0
 	_frame.position.y = 0.0
 	_follow(delta)
 	var beat := _stride * TAU
 	var moving := clampf(_pace.length() / 0.6, 0.0, 1.0)
-	var fast := clampf((_pace.length() - 2.2) / 2.0, 0.0, 1.0)
-	var sway: float = sin(beat) * 0.07 * moving * gait.sway + sin(_time * 1.3 + habit) * 0.03
-	# Over whichever foot is down, and dipping onto the dragged leg. Both settle to attack.
-	var over: float = -sin(beat) * gait.lurch * moving * (1.0 - 0.6 * near)
-	var dip: float = maxf(-sin(beat), 0.0) * 0.008 * gait.drag * moving * (1.0 - near)
+	var fast := _running()
+	# All of the walk's leaning settles to attack.
+	var calm := moving * (1.0 - 0.6 * near)
+	# The hips turn with the leading leg, and the chest against them.
+	var wind: float = cos(beat) * gait.sway * calm
+	# Leans over whichever foot is down.
+	var lean: float = sin(beat) * gait.sway * calm
+	var over: float = -sin(beat) * gait.lurch * calm
+	# Two slow swings that do not match, so that it never reels the same way twice.
+	var reel: float = (sin(_time * 1.9 + habit) + sin(_time * 3.1 + habit * 2.0) * 0.6) * gait.weave * calm
+	var idle_sway := sin(_time * 1.3 + habit) * 0.03
+	var dip := 0.0
+	var haul := 0.0
+	var bad := 0.0
+	if _lame != -1:
+		bad = 1.0 if _lame == Arms.RIGHT else -1.0
+		# Drops onto the lame leg, then throws itself over the good one to haul it along.
+		var drop := sin(_limp() * PI)
+		haul = sin(clampf(fposmod(_stride + 0.5 * (1 - _lame), 1.0) / _planted(), 0.0, 1.0) * PI)
+		dip = 0.035 * drop * calm
+		over += bad * (0.025 * drop - 0.05 * haul) * calm
+		lean += bad * (1.6 * haul - 1.2 * drop) * calm
 	# How far the swing is drawn back, landed and swept past. They cross-fade.
 	var raised := 0.0
 	var landed := 0.0
@@ -180,13 +260,18 @@ func shamble(delta: float, habit: int, near: float, swing := -1.0, arm := Arms.R
 	# The whole body turns away with the arm, then throws its weight behind it.
 	var twist := (-0.55 * raised + 0.5 * landed + 0.65 * past) * hitting
 	var lunge := landed + past * 0.7
-	var hips := Transform3D(Basis.from_euler(Vector3(-0.08, sway + twist * 0.35, sway * 0.6)), Vector3(over, 0.915 - dip + cos(beat * 2.0) * 0.008 * moving, 0.09 + 0.02 * raised - 0.03 * lunge))
-	_stand(hips, gait.lift, gait.drag, gait.wide)
-	var stoop: float = lerpf(gait.stoop, -0.21, near) + 0.1 * raised - 0.04 * lunge
-	var chest := Transform3D(Basis(Vector3.UP, twist) * Basis.from_euler(Vector3(stoop, -sway * 1.4, -sway * 0.7 + over * 1.5)), hips * Vector3(0, WAIST, 0))
+	var hips := Transform3D(Basis.from_euler(Vector3(-0.08, idle_sway - wind * 0.13 - bad * 0.22 * calm + twist * 0.35, -lean * 0.05 + bad * 0.07 * haul * calm)),
+			Vector3(over + reel * 0.03, 0.915 - dip + _bounce() * (0.014 + 0.012 * fast) * moving, 0.09 + 0.02 * raised - 0.03 * lunge))
+	var stoop: float = lerpf(gait.stoop - 0.08 * fast, -0.21, near) + 0.1 * raised - 0.04 * lunge - dip * 1.5
+	var back := Basis(Vector3.UP, twist) * Basis.from_euler(Vector3(stoop, wind * 0.15 - idle_sway * 1.4 - bad * 0.1 * calm, lean * 0.09 + reel * 0.08 - idle_sway * 0.7))
+	var neck := hips * Vector3(0, WAIST, 0) + back * Vector3(0, NECK, 0)
+	hips.origin += neck.clamp(NECK_AT - NECK_ROOM, NECK_AT + NECK_ROOM) - neck
+	_stand(hips, gait.lift, gait.wide)
+	var chest := Transform3D(back, hips * Vector3(0, WAIST, 0))
 	_pieces[&"chest"].transform = chest
 	# Looks ahead whatever the back does, with the head lolling to one side.
-	var loll: float = gait.loll + sway * 0.5
+	var is_swapped := _lame == Arms.LEFT
+	var loll: float = gait.loll * (-1.0 if is_swapped else 1.0) + lean * 0.03 - reel * 0.04 + idle_sway * 0.5
 	head.transform = Transform3D(Basis.from_euler(Vector3(0.02, sin(_time * 0.9 + habit) * 0.12, loll)), chest * Vector3(0, NECK, 0))
 	for side in 2:
 		var way := -1.0 if side == Arms.LEFT else 1.0
@@ -195,9 +280,9 @@ func shamble(delta: float, habit: int, near: float, swing := -1.0, arm := Arms.R
 		var out := Vector3(0.15 * way, 1.2 + 0.05 * sin(phase) + 0.07 * way * (1.0 if habit % 2 == 0 else -1.0), -0.6)
 		# Or it hangs until there is something to grab, swinging against the leg on its
 		# side, and bent when hurrying.
-		var hang: float = gait.hang[side]
-		var back := cos(phase - 0.3) * moving
-		var loose := Vector3(0.25 * way, 0.86 + 0.16 * fast - 0.05 * back, -0.07 - 0.16 * fast + gait.loose * back)
+		var hang: float = gait.hang[1 - side if is_swapped else side]
+		var swung := cos(phase - 0.3) * moving
+		var loose := Vector3(0.25 * way + chest.basis.y.x * -0.25, 0.86 + 0.16 * fast - 0.05 * swung, -0.07 - 0.16 * fast + gait.loose * (1.0 + 0.5 * fast) * swung)
 		out = out.lerp(loose, hang)
 		# Between swings the hands only hover, ready.
 		out = out.lerp(Vector3(0.2 * way, 1.24 + 0.02 * sin(_time * 2.0 + side), -0.42), near)
@@ -367,9 +452,9 @@ func aim(delta: float, gun: GunModel, pitch: float) -> void:
 	var beat := _stride * TAU
 	var moving := clampf(_pace.length() / 1.0, 0.0, 1.0)
 	var fast := clampf((_pace.length() - 4.0) / 2.0, 0.0, 1.0)
-	var bob := cos(beat * 2.0) * 0.018 * moving + sin(_time * 1.8) * 0.004
-	var hips := Transform3D(Basis.from_euler(Vector3(-0.06 * moving, -0.3 + sin(beat) * 0.08 * moving, 0)), Vector3(0, 0.895 - 0.02 * moving + bob, 0.02))
-	_stand(hips, 0.14)
+	var bob := _bounce() * 0.018 * moving + sin(_time * 1.8) * 0.004
+	var hips := Transform3D(Basis.from_euler(Vector3(-0.06 * moving, -0.3 - cos(beat) * 0.08 * moving, 0)), Vector3(0, 0.895 - 0.02 * moving + bob, 0.02))
+	_stand(hips, 0.08)
 	# The left shoulder leads, to bring that hand to the front of the gun.
 	# With a pistol both arms reach out alike.
 	var turn := -0.08 if gun.handling.has("pistol") else -0.62
@@ -384,6 +469,12 @@ func aim(delta: float, gun: GunModel, pitch: float) -> void:
 ## How far up or down the gun points. It is brought back towards level to reload.
 static func gun_pitch(gun: GunModel, pitch: float) -> float:
 	return pitch * (1.0 - 0.75 * gun.tilt_amount())
+
+
+## How far up or down a gun points while running, wherever its owner looks, and how much
+## lower than usual it is held.
+const RUNNING_PITCH := -0.6
+const RUNNING_DROP := 0.08
 
 
 ## Where a gun is held when looking up or down by this much.

@@ -9,7 +9,7 @@ const BUILDINGS := {
 }
 const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "6:b32931acb04ffee625299ae0c053e77890f59f4529fa70d3a4b08924b3cd9acd"
+const GOLDEN := "7:fb9dac12da28a710f026e944ffc996aeea5c1c2ca291a740c8792f020c73eab4"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -170,6 +170,14 @@ func _plot_problems(layout: MapLayout) -> Array[String]:
 				problems.append("no way through the aeroplane")
 		if not _is_joined(layout, 0, layout.kinds.find(&"ice")):
 			problems.append("no way round the aeroplane")
+	if layout.theme == &"hospital":
+		var parked := layout.props.filter(func(prop: Dictionary) -> bool: return prop.kind == &"ambulance")
+		if parked.size() != 1 or parked[0].cells.size() != 8:
+			problems.append("no room for the ambulance")
+		elif absf(Vector2(parked[0].cells[-1] - parked[0].cells[0]).dot(layout.front)) != 3.0:
+			problems.append("the ambulance is parked sideways")
+		if not layout.props.any(func(prop: Dictionary) -> bool: return prop.kind == &"lamp" and layout.room_at(prop.cells[0]) == 0):
+			problems.append("the bay has no lamp")
 	var halls := range(layout.rooms.size()).filter(func(i: int) -> bool: return layout.kinds[i] == &"corridor")
 	if layout.plot == &"courtyard":
 		for i in 3:

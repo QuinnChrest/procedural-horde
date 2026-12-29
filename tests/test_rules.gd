@@ -53,6 +53,29 @@ func test_rounds_get_harder() -> void:
 	assert_lt(GameState.zombie_speed(99, 1.0), Player.SPRINT, "sprinting must always outrun the horde")
 
 
+func test_nobody_shoots_while_running() -> void:
+	var player := state.players[1]
+	var mag: int = player.weapon().mag
+	player.is_running = true
+	state.tick(TICK)
+	assert_true(state.try_fire(1), "a shot that arrives just after starting to run still counts")
+	_advance(1.0)
+	assert_eq(player.lowered, 1.0)
+	assert_false(state.try_fire(1))
+	assert_eq(player.weapon().mag, mag - 1)
+	assert_true(state.try_melee(1), "but can still strike")
+	state.start_reload(1)
+	assert_eq(player.action.get("kind"), &"reload", "and reload")
+	_advance(5.0)
+	assert_eq(player.weapon().mag, mag)
+	player.is_running = false
+	state.tick(TICK)
+	assert_false(state.try_fire(1), "one step of walking is not enough")
+	_advance(GameState.LOWER_TIME)
+	assert_eq(player.lowered, 0.0)
+	assert_true(state.try_fire(1))
+
+
 func test_killing_the_last_zombie_leads_to_the_next_round() -> void:
 	_start_round()
 	assert_eq(state.round_number, 1)

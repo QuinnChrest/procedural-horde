@@ -70,7 +70,7 @@ func setup(game_match: GameMatch, id: int) -> void:
 	_collider.shape = capsule
 	_collider.position.y = 0.82
 	add_child(_collider)
-	_body = Figure.create(Outfits.zombie(id), SIZE)
+	_body = Figure.create(Outfits.zombie(id), SIZE, Outfits.lost_arm(id))
 	add_child(_body)
 
 

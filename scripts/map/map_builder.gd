@@ -114,13 +114,13 @@ func _build_wall(edge: Vector3i, bottom: float, top: float) -> void:
 	_look.wall(edge, bottom, top)
 
 
-## Local +X runs along the prop when it is two cells long.
+## Local +X runs along the prop when it is longer than it is wide.
 func _build_prop(prop: Dictionary) -> void:
 	var first: Vector2i = prop.cells[0]
 	var last: Vector2i = prop.cells[-1]
 	var node := Node3D.new()
 	node.position = (MapLayout.cell_center(first) + MapLayout.cell_center(last)) / 2
-	if first.x == last.x and first.y != last.y:
+	if absi(last.y - first.y) > absi(last.x - first.x):
 		node.rotation.y = PI / 2
 	add_child(node)
 	var size: Vector3 = _look.prop(node, prop.kind)

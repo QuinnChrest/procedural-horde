@@ -31,6 +31,11 @@ var since_hurt := 0.0
 var repair_points := 0
 var position := Vector3.ZERO
 
+# Every peer works these out for itself, from how players move.
+var is_running := false
+## How far the gun is put down to run: 0 is ready to shoot, 1 is all the way down.
+var lowered := 0.0
+
 
 func is_up() -> bool:
 	return life == Life.UP
