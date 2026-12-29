@@ -1,6 +1,8 @@
 extends Node
 ## Dev tool: renders the main moments of the game to res://screenshots/.
 ## Run: godot --audio-driver Dummy --path . res://tools/screenshots.tscn
+## That shows today's map. Add "-- hospital" or another theme for only pictures of
+## that theme, or "-- hospital 2" for its palette 2.
 
 const BOARD := "user://test_screenshots.json"
 const SETTINGS := "user://test_screenshots.cfg"
@@ -20,6 +22,15 @@ func _ready() -> void:
 	_main.port = 47195
 	add_child(_main)
 	_main.menu.set_player_name("Tester")
+	var wanted := OS.get_cmdline_user_args()
+	if not wanted.is_empty():
+		_main._names = {1: "Tester"}
+		_main.start_run(false, _seed_for(wanted[0], int(wanted[1]) if wanted.size() > 1 else -1))
+		await _shoot_map("%s_" % "_".join(wanted))
+		_main.leave()
+		await get_tree().create_timer(0.3).timeout
+		get_tree().quit()
+		return
 	await _shoot("1_menu")
 	_main.menu._show_settings(true)
 	ViewSettings.show_fps = true
@@ -92,13 +103,13 @@ func _ready() -> void:
 			at += Vector3(ahead.z, 0, ahead.x) * MapLayout.CELL
 		player.teleport(at)
 		player.command.look_along(-ahead * facing + Vector3.UP * 0.05)
-		await _shoot("6_yard" if facing > 0 else "6_fields")
+		await _shoot("6_yard" if facing > 0 else "6_front")
 	var overhead := Camera3D.new()
 	add_child(overhead)
 	var middle := Vector3(game.layout.size.x, 0, game.layout.size.y) * MapLayout.CELL / 2
 	overhead.look_at_from_position(middle + ahead * 34 + Vector3.UP * 26, middle)
 	overhead.make_current()
-	await _shoot("6_farm")
+	await _shoot("6_outside")
 	game.builder.ceiling.visible = false
 	overhead.look_at_from_position(middle + Vector3(0, 44, 10), middle)
 	for i in game.layout.windows.size():
@@ -110,6 +121,43 @@ func _ready() -> void:
 	await get_tree().create_timer(0.3).timeout
 	DirAccess.remove_absolute(BOARD)
 	get_tree().quit()
+
+
+## The first seed whose map has this theme, and this palette unless it is -1.
+func _seed_for(theme: String, look: int) -> int:
+	assert(StringName(theme) in MapGenerator.THEMES)
+	var map_seed := 0
+	while true:
+		var layout := MapGenerator.generate(map_seed)
+		if layout.theme == theme and (look == -1 or layout.look == look):
+			break
+		map_seed += 1
+	print("%s: seed %d" % [theme, map_seed])
+	return map_seed
+
+
+## Every room from its corner at eye level, then the whole place from outside.
+func _shoot_map(prefix: String) -> void:
+	var game := _main.game
+	var player := game.local_player()
+	player.bot = null
+	for i in game.layout.rooms.size():
+		var room := game.layout.rooms[i]
+		var at := MapLayout.cell_center(room.position)
+		var middle := (at + MapLayout.cell_center(room.end - Vector2i.ONE)) / 2
+		player.teleport(at)
+		player.command.look_along(middle - at + Vector3.DOWN * 0.4)
+		await _shoot("%s%d_%s" % [prefix, i, game.layout.kinds[i]])
+	var overhead := Camera3D.new()
+	add_child(overhead)
+	var centre := Vector3(game.layout.size.x, 0, game.layout.size.y) * MapLayout.CELL / 2
+	var ahead := Vector3(game.layout.front.x, 0, game.layout.front.y)
+	overhead.look_at_from_position(centre + ahead * 34 + Vector3.UP * 26, centre)
+	overhead.make_current()
+	await _shoot(prefix + "outside")
+	game.builder.ceiling.visible = false
+	overhead.look_at_from_position(centre + Vector3(0, 44, 10), centre)
+	await _shoot(prefix + "overhead")
 
 
 func _stand(player: Player, cell: Vector2i, look: Vector3) -> void:

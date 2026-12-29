@@ -1,12 +1,11 @@
 class_name FarmPlan
-extends RefCounted
+extends MapPlan
 ## The floor plan of a farmstead: a fenced yard with a farmhouse, a barn and one
 ## more building on three of its sides, and fenced pens in the gaps. The fourth
 ## side looks out over the fields.
 ##
 ## Outdoor areas are rooms like any other, so doors, windows and pathfinding
-## need no special cases. A theme's plan supplies the functions that
-## MapGenerator calls: draw, start_kinds, centrepiece and props_for.
+## need no special cases.
 
 const FIRST := ["Blackthorn", "Hollow", "Widow's", "Crow", "Harrow", "Rotten", "Fallow", "Gallows", "Weeping", "Bitter", "Old Miller's", "Ashen"]
 const LAST := ["Farm", "Acres", "Homestead", "Croft", "Hill Farm", "Grange", "Meadows", "Creek Farm"]
@@ -35,14 +34,7 @@ const PROPS := {
 	&"garden": [[&"scarecrow", 1], [&"barrels", 1], [&"crates", 1]],
 }
 
-var _layout: MapLayout
-var _rng: MapRng
 var _yard: Rect2i
-
-
-func _init(layout: MapLayout, rng: MapRng) -> void:
-	_layout = layout
-	_rng = rng
 
 
 ## Rooms anyone may start in. Not the yard: it is the prize for the first door.
@@ -50,10 +42,8 @@ func start_kinds() -> Array:
 	return BUILDINGS[&"house"]
 
 
-## The kind of prop that always stands mid-room, or empty. Open areas have no
-## ceiling to hang a lamp from.
-func centrepiece(kind: StringName) -> StringName:
-	return &"lamp" if kind in [&"yard", &"pen", &"garden"] else &""
+func open_kinds() -> Array:
+	return [&"yard", &"pen", &"garden"]
 
 
 func props_for(kind: StringName) -> Array:
@@ -104,12 +94,6 @@ func _pen() -> StringName:
 	return _rng.pick([&"pen", &"garden"])
 
 
-func _add_room(rect: Rect2i, kind: StringName, building: int) -> void:
-	_layout.rooms.append(rect)
-	_layout.kinds.append(kind)
-	_layout.building_of.append(building)
-
-
 func _add_building(kind: StringName, dir: Vector2i, depth: int, extra: Dictionary) -> void:
 	var rect := _strip(dir, depth, Vector2i.ZERO, 0)
 	var along := Vector2i(absi(dir.y), absi(dir.x))
@@ -144,13 +128,3 @@ func _strip(dir: Vector2i, depth: int, toward: Vector2i, extra: int) -> Rect2i:
 ## The gap between the buildings on two neighbouring sides.
 func _corner(a: Vector2i, depth_a: int, b: Vector2i, depth_b: int) -> Rect2i:
 	return _remainder(_strip(a, depth_a, b, depth_b), _strip(a, depth_a, b, 0))
-
-
-## What is left of a rectangle after cutting a piece off one end.
-func _remainder(whole: Rect2i, piece: Rect2i) -> Rect2i:
-	var axis := 0 if whole.size.x != piece.size.x else 1
-	var rest := whole
-	rest.size[axis] -= piece.size[axis]
-	if piece.position[axis] == whole.position[axis]:
-		rest.position[axis] = piece.end[axis]
-	return rest
