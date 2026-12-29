@@ -151,6 +151,9 @@ func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
 	add_child(map)
 	# Builds the whole place, so a missing colour or surface is an error here.
 	map.setup(GameState.new(MapGenerator.generate(map_seed)))
+	assert_has(MatchSounds.TAKES, StringName("step_%s" % map._look.footing(&"")), "beyond the walls")
+	for kind: StringName in props:
+		assert_has(MatchSounds.TAKES, StringName("step_%s" % map._look.footing(kind)), kind)
 	var kinds := {&"lamp": 1}
 	for kind: StringName in props:
 		for entry: Array in props[kind]:

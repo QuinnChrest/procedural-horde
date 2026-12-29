@@ -17,13 +17,18 @@ are not in the repository (about 200 MB); [ASSETS.md](../../ASSETS.md) links to 
    | `x8` | 37 hits/punches | `x8/hits/hit01.mp3.flac` |
    | `x9` | 80 CC0 creature SFX | `x9/breath.ogg` |
    | `x10` | Swishes Sound Pack | `x10/swishes/swish-1.wav` |
+   | `x11` | Different steps | `x11/gravel.ogg` |
+   | `x12` | Fantozzi's Footsteps | `x12/Fantozzi-footsteps/flac/Fantozzi-SandL1.flac` (delete the `ogg` folder) |
+   | `x13` | 42 Snow and Gravel Footsteps | `x13/Corsica_S-Walking_in_Snow/…` |
 
 2. Decode them. A browser does this, so nothing needs installing. Create an empty output folder, run
    `node tools/sounds/decode.js <packs folder> <decoded folder>`, open `http://127.0.0.1:24950`, and run
    `go()` in the browser console. `go('hammer')` decodes only matching names. Then stop the script.
 3. Edit a recipe in `build.js`, then run `node tools/sounds/build.js <decoded folder> <output folder>`.
+   Add part of a name, such as `step_`, to make only those sounds. Then only their packs are needed
+   (for steps: `x5`, `x11`, `x12` and `x13`).
 4. Copy the files you meant to change into `sounds/`, run `godot --headless --path . --import`, update
    ASSETS.md, and run the tests.
 
-On 2026-12-28 `build.js` reproduced every file in `sounds/` exactly. Decoding in a different browser version
+On 2026-12-28 `build.js` reproduced every file in `sounds/` exactly (the footsteps were added later that day). Decoding in a different browser version
 may shift samples slightly.

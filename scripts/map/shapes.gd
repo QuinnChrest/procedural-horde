@@ -5,17 +5,11 @@ extends RefCounted
 ##
 ## Wherever a "look" is asked for, give a plain Color or a finished material.
 
-static var _materials: Dictionary[Color, StandardMaterial3D] = {}
 static var _meshes: Dictionary[Array, PrimitiveMesh] = {}
 
 
 static func material(color: Color) -> StandardMaterial3D:
-	if not _materials.has(color):
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = color
-		mat.roughness = 0.9
-		_materials[color] = mat
-	return _materials[color]
+	return Patterns.material(&"grain", color)
 
 
 static func box(parent: Node3D, size: Vector3, pos: Vector3, look: Variant) -> MeshInstance3D:

@@ -53,32 +53,33 @@ func _build_room(i: int) -> void:
 	var along := 0 if size.x >= size.z else 2
 	var count := maxi(1, roundi(size[along] / 5.0))
 	var strip := Vector3(1.5, 0.06, 0.28) if along == 0 else Vector3(0.28, 0.06, 1.5)
-	var tubes: Array[MeshInstance3D] = []
+	# Each strip lights its own part of the room. Together they are as bright as one was.
+	var reach := maxf(size[along] / count, size[2 - along]) * 0.75 + 2.0
 	for n in count:
 		var at := middle + Vector3.UP * (HEIGHT - 0.03)
 		at[along] += size[along] * ((n + 0.5) / count - 0.5)
 		Shapes.box(_map.ceiling, strip + Vector3(0.1, 0, 0.1), at + Vector3.UP * 0.015, STEEL)
 		var tube := Shapes.box(_map.ceiling, strip, at + Vector3.DOWN * 0.03, _glow(TUBE))
 		tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tubes.append(tube)
-	var lamp := _light(_map, middle + Vector3.UP * (HEIGHT - 0.35), maxf(size.x, size.z) * 0.75 + 1.5, 1.35, TUBE)
-	if i % FLICKER == 1:
-		_flicker(lamp, tubes, i)
+		var lamp := _light(_map, at + Vector3.DOWN * 0.45, reach, 1.6 if count == 1 else 1.2, TUBE)
+		if i % FLICKER == 1 and n == 0:
+			_flicker(lamp, tube, i)
+	_fill_room(middle, size, TUBE)
 
 
 ## Dips now and then, without going out, and too slowly to be a strobe.
-func _flicker(lamp: OmniLight3D, tubes: Array[MeshInstance3D], salt: int) -> void:
+func _flicker(lamp: OmniLight3D, tube: MeshInstance3D, salt: int) -> void:
 	var full := lamp.light_energy
 	var steps := lamp.create_tween().set_loops()
 	for n in 5:
 		steps.tween_interval(1.0 + 4.0 * _hash(salt, n))
 		steps.tween_callback(func() -> void:
 			lamp.light_energy = full * 0.45
-			tubes[0].visible = false)
+			tube.visible = false)
 		steps.tween_interval(0.12 + 0.2 * _hash(n, salt))
 		steps.tween_callback(func() -> void:
 			lamp.light_energy = full
-			tubes[0].visible = true)
+			tube.visible = true)
 
 
 func _floor(kind: StringName) -> Material:
@@ -86,12 +87,25 @@ func _floor(kind: StringName) -> Material:
 		&"bay":
 			return _ground(Color(0.3, 0.31, 0.33))
 		&"garden":
-			return _ground(Color(0.2, 0.27, 0.15))
+			return Patterns.material(&"grass", Color(0.2, 0.27, 0.15))
 		&"corridor", &"reception":
 			return Patterns.material(&"checks", Color(0.66, 0.7, 0.68))
 		&"theatre", &"morgue":
 			return Patterns.material(&"tiles", Color(0.5, 0.57, 0.57))
 	return Patterns.material(&"tiles", (_palette.tile as Color).darkened(0.35))
+
+
+func _ground(color: Color) -> Material:
+	return Patterns.material(&"asphalt", color)
+
+
+func footing(kind: StringName) -> StringName:
+	match kind:
+		&"", &"bay":
+			return &"concrete"
+		&"garden":
+			return &"grass"
+	return &"tile"
 
 
 ## Yellow lines across the bay, clear of the lamp in the middle.

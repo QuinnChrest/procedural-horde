@@ -10,6 +10,18 @@ signal played(sound: StringName, at: Vector3)
 
 const VOICES := 24
 const FLAT_VOICES := 20
+## Footsteps have their own voices, so a horde's feet can never cut off a growl.
+const STEP_VOICES := 10
+const STEP_EARSHOT := 16.0
+## Slower than this, in metres a second, is being jostled, not walking.
+const STEP_SPEED := 0.4
+## Moving further than this in one tick is being put somewhere, not walking.
+const JUMP := 1.0
+## Loudness of steps in decibels: your own, a teammate's and a zombie's. Quiet enough
+## that growls stay the warning.
+const OWN_STEP := -11.0
+const FRIEND_STEP := -8.0
+const ZOMBIE_STEP := -10.0
 ## Groans never take more than this many voices, so other sounds stay audible.
 const MAX_THROATS := 7
 ## A zombie this close growls often. Stereo cannot tell in front from behind, so
@@ -18,7 +30,8 @@ const CLOSE := 4.5
 const EARSHOT := 28.0
 ## Sounds with several recordings, named with a number at the end. One is picked
 ## each time, so nothing repeats exactly.
-const TAKES := {&"groan": 6, &"growl": 5, &"zombie_death": 4, &"hit": 4, &"kill": 3, &"hurt": 3, &"board_break": 3, &"board_nail": 2, &"swing": 4}
+const TAKES := {&"groan": 6, &"growl": 5, &"zombie_death": 4, &"hit": 4, &"kill": 3, &"hurt": 3, &"board_break": 3, &"board_nail": 2, &"swing": 4,
+		&"step_dirt": 4, &"step_grass": 4, &"step_straw": 4, &"step_snow": 5, &"step_wood": 4, &"step_tile": 4, &"step_concrete": 4, &"step_metal": 4}
 ## Shortest time between two of the same sound, for those that can repeat fast.
 const GAPS := {&"denied": 0.4, &"dry_fire": 0.3, &"hurt": 0.15, &"buy": 0.1}
 ## Loudness in decibels where the file's own level is not right in the mix.
@@ -33,6 +46,9 @@ var _match: GameMatch
 var _rng := RandomNumberGenerator.new()
 var _voices: Array[AudioStreamPlayer3D] = []
 var _flat: Array[AudioStreamPlayer] = []
+var _feet: Array[AudioStreamPlayer3D] = []
+## By instance id of a player or zombie: where it was, and how much of a step it has taken.
+var _walks: Dictionary[int, Dictionary] = {}
 ## The zombie each voice belongs to, by voice index.
 var _throats: Dictionary[int, Zombie] = {}
 var _until_groan: Dictionary[int, float] = {}
@@ -50,14 +66,17 @@ var _players: Dictionary[int, Dictionary] = {}
 func setup(game_match: GameMatch) -> void:
 	_match = game_match
 	var state := _match.state
-	for i in VOICES:
+	for i in VOICES + STEP_VOICES:
 		var voice := AudioStreamPlayer3D.new()
 		voice.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		voice.max_distance = 45.0
 		voice.unit_size = 5.0
 		voice.panning_strength = 1.4
 		add_child(voice)
-		_voices.append(voice)
+		if i < VOICES:
+			_voices.append(voice)
+		else:
+			_feet.append(voice)
 	for i in FLAT_VOICES:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
@@ -85,6 +104,8 @@ func _exit_tree() -> void:
 	for voice in _voices:
 		voice.stop()
 	for voice in _flat:
+		voice.stop()
+	for voice in _feet:
 		voice.stop()
 
 
@@ -203,6 +224,76 @@ func _groan(delta: float) -> void:
 
 func _mouth(zombie: Zombie) -> Vector3:
 	return zombie.global_position + Vector3.UP * 1.45
+
+
+# --- Footsteps ---
+
+## Steps come from how far everyone really moves, because only the host knows speeds.
+func _physics_process(delta: float) -> void:
+	var seen: Dictionary[int, Dictionary] = {}
+	for id in _match.players:
+		var player := _match.players[id]
+		if player.state().is_up() and _is_step(player, delta, seen, 0.9, 0.2):
+			_step(player.global_position, id == _match.local_id(), FRIEND_STEP, 1.0)
+	for id in _match.zombies:
+		var zombie := _match.zombies[id]
+		if _is_step(zombie, delta, seen, 0.4, 0.25):
+			# A little deeper than living feet.
+			_step(zombie.global_position, false, ZOMBIE_STEP, 0.88)
+	# Anyone not seen now is gone or down, and starts afresh.
+	_walks = seen
+
+
+## Notes how far this body has come, and is true each time a foot should land. The
+## faster it goes, the longer its steps: stride metres, and reach more for every metre a second.
+func _is_step(body: Node3D, delta: float, seen: Dictionary[int, Dictionary], stride: float, reach: float) -> bool:
+	var key := body.get_instance_id()
+	var here := body.global_position
+	var walk: Dictionary = _walks.get(key, {at = here, taken = 0.5})
+	seen[key] = walk
+	var moved := Vector2(here.x - walk.at.x, here.z - walk.at.z).length()
+	walk.at = here
+	var speed := moved / delta
+	if moved > JUMP or speed < STEP_SPEED:
+		walk.taken = 0.5
+		return false
+	walk.taken += moved / (stride + reach * speed)
+	if walk.taken < 1.0:
+		return false
+	walk.taken -= 1.0
+	return true
+
+
+func _step(at: Vector3, is_own: bool, level: float, pitch: float) -> void:
+	var sound := StringName("step_%s" % _match.builder.footing_at(at))
+	if is_own:
+		play(sound, OWN_STEP, 0.06)
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var ear := camera.global_position
+	var distance := ear.distance_to(at)
+	if distance > STEP_EARSHOT:
+		return
+	# With every voice busy, the furthest gives way, but only to someone nearer.
+	var voice: AudioStreamPlayer3D = null
+	for other in _feet:
+		if not other.playing:
+			voice = other
+			break
+		var away := other.global_position.distance_to(ear)
+		if away > distance:
+			distance = away
+			voice = other
+	if voice == null:
+		return
+	voice.global_position = at
+	voice.stream = _stream(sound)
+	voice.volume_db = level
+	voice.pitch_scale = pitch * _rng.randf_range(0.92, 1.08)
+	voice.play()
+	played.emit(sound, at)
 
 
 # --- What changed since last time ---

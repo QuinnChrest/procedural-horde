@@ -15,6 +15,11 @@ const LAMP := Color(1.0, 0.76, 0.46)
 const TIMBER := Color(0.36, 0.25, 0.16)
 const DOOR := Color(0.42, 0.27, 0.16)
 
+## Light with no direction, against the palette's own.
+const AMBIENT := 0.4
+## How much brighter than white the face of a lamp is.
+const GLOW := 1.8
+
 var _map: MapBuilder
 var _layout: MapLayout
 var _palette: Dictionary
@@ -59,6 +64,12 @@ func _build_land() -> void:
 	pass
 
 
+## What a kind of room is walked on, as in MatchSounds.TAKES: "step_" and this. An
+## empty kind is the land beyond the walls.
+func footing(_kind: StringName) -> StringName:
+	return &"dirt"
+
+
 ## The face of a wall inside a kind of room.
 func _inner_wall(_kind: StringName) -> Material:
 	return null
@@ -85,6 +96,12 @@ func _trim() -> Color:
 
 # --- Shared by all themes ---
 
+## What is underfoot at a point.
+func footing_at(at: Vector3) -> StringName:
+	var room := _layout.room_at(MapLayout.world_to_cell(at))
+	return footing(&"" if room == MapLayout.OUTSIDE else _layout.kinds[room])
+
+
 func _build_sky() -> void:
 	var sky := ProceduralSkyMaterial.new()
 	sky.sky_top_color = _palette.sky
@@ -98,9 +115,19 @@ func _build_sky() -> void:
 	environment.sky.sky_material = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = _palette.ambient
-	environment.ambient_light_energy = 0.4
+	environment.ambient_light_energy = AMBIENT
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# Darkens corners, and where things stand on the floor.
+	environment.ssao_enabled = true
+	environment.ssao_radius = 0.9
+	environment.ssao_intensity = 1.1
+	# Only lamps are brighter than 1, so signs and snow stay sharp.
+	environment.glow_enabled = true
+	environment.glow_hdr_threshold = 1.3
+	environment.glow_intensity = 0.5
+	environment.glow_bloom = 0.0
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	environment.fog_enabled = true
 	environment.fog_light_color = _palette.horizon
 	environment.fog_density = _palette.fog
@@ -114,6 +141,8 @@ func _build_sky() -> void:
 	moon.light_energy = _palette.moonlight
 	moon.light_color = _palette.moon
 	moon.shadow_enabled = true
+	# Shadows soften the further they fall.
+	moon.light_angular_distance = 0.6
 	moon.directional_shadow_max_distance = 60.0
 	_map.add_child(moon)
 
@@ -127,7 +156,8 @@ static func _glow(color: Color) -> StandardMaterial3D:
 	if not _glows.has(color):
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = color.lightened(0.4)
+		var bright := color.lightened(0.2) * GLOW
+		mat.albedo_color = Color(bright.r, bright.g, bright.b)
 		_glows[color] = mat
 	return _glows[color]
 
@@ -139,10 +169,40 @@ func _light(parent: Node3D, at: Vector3, reach: float, energy: float, color := L
 	lamp.light_energy = energy
 	lamp.light_color = color
 	lamp.shadow_enabled = true
+	lamp.shadow_blur = 1.6
 	lamp.distance_fade_enabled = true
 	lamp.distance_fade_begin = 28.0
 	parent.add_child(lamp)
 	return lamp
+
+
+## Gives an indoor room its own soft light, coloured by its lamps instead of the sky,
+## and lets smooth floors reflect it. Drawn once, when the map appears.
+func _fill_room(middle: Vector3, size: Vector3, color: Color) -> void:
+	var probe := ReflectionProbe.new()
+	probe.position = middle + Vector3.UP * HEIGHT / 2
+	# It fades out within the walls: whole on their inner faces, and gone on the outer.
+	probe.size = Vector3(size.x + MapBuilder.THICK, HEIGHT + MapBuilder.THICK, size.z + MapBuilder.THICK)
+	probe.interior = true
+	probe.box_projection = true
+	probe.blend_distance = MapBuilder.THICK / 2
+	probe.max_distance = 20.0
+	probe.intensity = 0.8
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	# As bright as outdoors, so that no corner hides a zombie.
+	var sky: Color = _palette.ambient
+	var tint := sky.lerp(color, 0.55)
+	probe.ambient_color = tint * (sky.get_luminance() / tint.get_luminance())
+	probe.ambient_color_energy = AMBIENT
+	_map.add_child(probe)
+
+
+## Makes a flame's light waver slightly.
+func _waver(lamp: OmniLight3D, salt: int) -> void:
+	var full := lamp.light_energy
+	var steps := lamp.create_tween().set_loops()
+	for n in 7:
+		steps.tween_property(lamp, ^"light_energy", full * (0.9 + 0.16 * _hash(salt, n)), 0.12 + 0.3 * _hash(n, salt))
 
 
 func wall(edge: Vector3i, bottom: float, top: float) -> void:
