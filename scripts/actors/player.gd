@@ -12,7 +12,6 @@ const DOWNED_EYE := 0.5
 const RADIUS := 0.3
 const USE_RANGE := 2.6
 const REVIVE_RANGE := 2.2
-const MOUSE_SENSITIVITY := 0.0022
 const SNAP_DISTANCE := 1.5
 const HISTORY := 120
 ## Turns your own gun slightly inwards, towards the crosshair.
@@ -179,8 +178,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_local() or bot != null or event.is_echo():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		command.set_from(command.move, command.yaw - event.relative.x * MOUSE_SENSITIVITY,
-				command.pitch - event.relative.y * MOUSE_SENSITIVITY, command.sprint)
+		# In screen pixels, so aiming feels the same whatever the size of the window.
+		var turn := ViewSettings.turn(event.screen_relative)
+		command.set_from(command.move, command.yaw + turn.x, command.pitch + turn.y, command.sprint)
 	elif event.is_action_pressed(&"use"):
 		press_use()
 	elif event.is_action_released(&"use"):
@@ -242,7 +242,8 @@ func _add_camera() -> void:
 	camera = Camera3D.new()
 	camera.top_level = true
 	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	camera.fov = 80
+	camera.fov = ViewSettings.fov
+	camera.add_to_group(ViewSettings.CAMERAS)
 	camera.near = 0.05
 	camera.cull_mask &= ~Layers.REFLECTION
 	add_child(camera)

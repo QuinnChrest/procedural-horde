@@ -122,6 +122,43 @@ func test_a_shotgun_blast_gives_one_shot_and_one_hit() -> void:
 	await wait_process_frames(3)
 	assert_eq(heard.count(&"shot_shotgun"), 1)
 	assert_eq(heard.count(&"hit"), 1)
+	assert_eq(heard.count(&"marker") + heard.count(&"marker_head"), 1)
+
+
+## Real shots, so this also covers what the host tells the shooter.
+func test_headshots_have_their_own_marker() -> void:
+	_start_round()
+	var zombie := _place_zombie(Vector3(0, 0, -3.0))
+	var player := game.local_player()
+	await wait_physics_frames(3)
+	for aim: Array in [[1.0, &"marker", &"marker_head"], [Zombie.HEAD_HEIGHT + 0.1, &"marker_head", &"marker"]]:
+		heard.clear()
+		player.command.look_along(zombie.global_position + Vector3.UP * aim[0] - player.eye_position())
+		game.pull_trigger(true)
+		await wait_process_frames(3)
+		assert_eq(heard.count(aim[1]), 1, "aimed at %.2f" % aim[0])
+		assert_eq(heard.count(aim[2]), 0, "aimed at %.2f" % aim[0])
+		await wait_seconds(0.6)
+
+
+func test_one_pellet_to_the_head_marks_a_headshot() -> void:
+	_start_round()
+	game.hit_shown.emit(false, true)
+	game.hit_shown.emit(true, false)
+	await wait_process_frames(2)
+	assert_eq(heard, [&"kill", &"marker_head"])
+	heard.clear()
+	game.hit_shown.emit(false, false)
+	await wait_process_frames(2)
+	assert_eq(heard, [&"hit", &"marker"])
+
+
+func test_a_miss_has_no_marker() -> void:
+	_start_round()
+	game.local_player().command.look_along(Vector3.UP)
+	game.pull_trigger(true)
+	await wait_process_frames(3)
+	assert_eq(heard, [&"shot_pistol"])
 
 
 func test_reload_and_empty_gun() -> void:

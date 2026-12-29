@@ -34,6 +34,11 @@ const RECIPES = [
   ['zombie_death_4', 0.8, [{ s: moan, a: 14.8, b: 15.7, fade: 0.1 }, { s: wood('wood_slam_04'), at: 0.55, g: 0.35 }]],
   ...takes('hit', 0.7, [15, 17, 14, 18], (n) => [{ s: punch(n) }]),
   ...takes('kill', 0.85, [28, 30, 31], (n) => [{ s: punch(n) }]),
+  // Bright and short, starting in the quiet moment just after the crack of your own gun.
+  // A headshot is the same tap, higher and with a ring.
+  ['marker', 0.8, [{ s: wood('hammer_04'), at: 0.04, fade: 0.05 }, { s: misc('switch_01'), at: 0.04, g: 0.5 }]],
+  ['marker_head', 0.8, [{ s: wood('hammer_04'), rate: 1.25, at: 0.04, fade: 0.05 }, { s: misc('switch_01'), at: 0.04, g: 0.4 },
+    { s: misc('bell_02'), a: 0.012, b: 0.21, rate: 0.7, at: 0.04, fade: 0.15, g: 0.6 }]],
   ...takes('hurt', 0.75, [['hurt_04', 26], ['hurt_05', 27], ['grunt_03', 29]],
     ([voice, n]) => [{ s: creature(voice) }, { s: punch(n), g: 0.6 }]),
   // A heavy swish for body and a light one to be heard on small speakers, peaks lined up.

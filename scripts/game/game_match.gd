@@ -13,7 +13,7 @@ extends Node3D
 
 signal finished
 signal notice_shown(text: String)
-signal hit_shown(killed: bool)
+signal hit_shown(killed: bool, headshot: bool)
 signal shot_fired(id: int)
 signal trigger_clicked
 signal swung
@@ -297,7 +297,7 @@ func relocate(zombie: Zombie) -> void:
 func _damage_zombie(id: int, zombie: Zombie, amount: float, headshot: bool, melee: bool) -> void:
 	var killed := zombie.take_damage(amount)
 	state.score_hit(id, killed, headshot, melee)
-	_show_hit.rpc_id(id, killed)
+	_show_hit.rpc_id(id, killed, headshot)
 	if killed:
 		_kill_zombie.rpc(zombie.zombie_id)
 		state.zombie_died()
@@ -571,8 +571,8 @@ func _show_notice(text: String) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _show_hit(killed: bool) -> void:
-	hit_shown.emit(killed)
+func _show_hit(killed: bool, headshot: bool) -> void:
+	hit_shown.emit(killed, headshot)
 
 
 @rpc("authority", "call_local", "unreliable")

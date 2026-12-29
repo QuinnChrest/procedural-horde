@@ -23,7 +23,7 @@ const TAKES := {&"groan": 6, &"growl": 5, &"zombie_death": 4, &"hit": 4, &"kill"
 const GAPS := {&"denied": 0.4, &"dry_fire": 0.3, &"hurt": 0.15, &"buy": 0.1}
 ## Loudness in decibels where the file's own level is not right in the mix.
 const LEVELS := {&"round_start": -4.0, &"round_end": -6.0, &"game_over": -3.0, &"hit": -6.0, &"kill": -5.0,
-		&"buy": -4.0, &"denied": -5.0}
+		&"buy": -4.0, &"denied": -5.0, &"marker": -5.0, &"marker_head": -4.0}
 const GUN_LEVEL := -9.0
 
 static var _streams: Dictionary[String, AudioStream] = {}
@@ -39,6 +39,7 @@ var _until_groan: Dictionary[int, float] = {}
 var _last_played: Dictionary[StringName, float] = {}
 var _clock := 0.0
 var _hit := &""
+var _is_headshot := false
 var _phase: GameState.Phase
 var _round := 0
 var _windows: Array = []
@@ -156,7 +157,9 @@ func _process(delta: float) -> void:
 	_clock += delta
 	if _hit != &"":
 		play(_hit, 0.0, 0.08)
+		play(&"marker_head" if _is_headshot else &"marker", 0.0, 0.02)
 		_hit = &""
+		_is_headshot = false
 	for index: int in _throats.keys():
 		# Untyped, because the zombie may have died and been freed.
 		var zombie: Variant = _throats[index]
@@ -279,6 +282,8 @@ func _on_shot_fired(id: int) -> void:
 
 
 ## A shotgun reports every pellet, so hits wait for the end of the frame.
-func _on_hit_shown(killed: bool) -> void:
+## One pellet to the head is enough for a headshot.
+func _on_hit_shown(killed: bool, headshot: bool) -> void:
+	_is_headshot = _is_headshot or headshot
 	if killed or _hit == &"":
 		_hit = &"kill" if killed else &"hit"

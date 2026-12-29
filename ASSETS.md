@@ -18,8 +18,8 @@ They were cut, levelled and layered, and some were slowed down.
 | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (submitted by bart) | `Prepared SFX Library.7z` | Gunshots |
 | [Zombies Sound Pack](https://opengameart.org/content/zombies-sound-pack) | artisticdude | `zombies.zip` | Growls, deaths, one groan |
 | [Zombie moans](https://opengameart.org/content/zombie-moans) | Darsycho (**"credit is appreciated"**) | `darsycho__zombie-moans.ogg` | Groans, one death, game over |
-| [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | `100-CC0-wood-metal-SFX.zip` | Boards, shop, Lucky Coffin |
-| [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | rubberduck | `100-CC0-SFX.zip` | Gongs, doors, empty gun |
+| [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | `100-CC0-wood-metal-SFX.zip` | Boards, shop, Lucky Coffin, hit markers |
+| [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | rubberduck | `100-CC0-SFX.zip` | Gongs, doors, empty gun, hit markers |
 | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck | `80-CC0-creature-SFX.zip` | Player hurt, downed, revived |
 | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | `reload.wav` | Reloading |
 | [37 hits/punches](https://opengameart.org/content/37-hitspunches) | Independent.nu (submitted by qubodup) | `independent_nu_ljudbank-hits_and_punches.7z` | Hits, kills, player hurt |
@@ -88,6 +88,8 @@ The exact cuts are in [tools/sounds/build.js](tools/sounds/build.js).
 | `kill_1` | Hits/punches: hit28 |
 | `kill_2` | Hits/punches: hit30 |
 | `kill_3` | Hits/punches: hit31 |
+| `marker` | Metal and wood: hammer_04; 100 SFX: switch_01 |
+| `marker_head` | Metal and wood: hammer_04; 100 SFX: switch_01; 100 SFX: bell_02 |
 | `reload_end` | Handgun Reload: reload |
 | `reload_start` | Handgun Reload: reload |
 | `revived` | Creature SFX: breath; Metal and wood: wood_misc_07 |

@@ -24,6 +24,8 @@ var _runs_begun := 0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	VolumeSlider.apply_saved()
+	ViewSettings.apply_saved()
+	Crosshair.apply_saved()
 	var options := _dev_options()
 	_bot = _bot or options.has("bot")
 	if options.has("board"):
@@ -36,6 +38,7 @@ func _ready() -> void:
 	add_child(menu)
 	panel = RunPanel.new()
 	add_child(panel)
+	add_child(FpsCounter.new())
 	menu.solo_pressed.connect(_start_alone)
 	menu.picker.changed.connect(_on_map_changed)
 	menu.host_pressed.connect(host)
