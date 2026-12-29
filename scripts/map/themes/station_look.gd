@@ -36,6 +36,11 @@ const FALL := 1.4
 const FLAKE_TIME := 5.0
 
 
+## The middle of the landing circle, and how far it reaches.
+var _pad := Vector3.ZERO
+var _pad_reach := 0.0
+
+
 func _init(map: MapBuilder, layout: MapLayout) -> void:
 	super(map, layout, PALETTES)
 
@@ -66,7 +71,8 @@ func _build_room(i: int) -> void:
 			Shapes.cylinder(_map.ceiling, 0.2, 0.08, middle + Vector3.UP * (HEIGHT - 0.16), DARK),
 			Shapes.cylinder(_map.ceiling, 0.15, 0.12, middle + Vector3.UP * (HEIGHT - 0.25), _glow(color))]:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_light(_map, middle + Vector3.UP * (HEIGHT - 0.55), maxf(size.x, size.z) * 0.75 + 1.5, 1.5, color)
+	_light(_map, middle + Vector3.UP * (HEIGHT - 0.55), maxf(size.x, size.z) * 0.75 + 1.5, 2.2, color)
+	_fill_room(middle, size, color)
 
 
 func _ground(color: Color) -> Material:
@@ -86,10 +92,30 @@ func _floor(kind: StringName) -> Material:
 	return Patterns.material(&"corrugated", METAL.darkened(0.35))
 
 
+func footing(kind: StringName) -> StringName:
+	match kind:
+		&"", &"pad", &"depot":
+			return &"snow"
+		&"bunks", &"mess":
+			return &"wood"
+		&"lab":
+			return &"tile"
+	return &"metal"
+
+
+## The painted circle has been cleared of snow.
+func footing_at(at: Vector3) -> StringName:
+	if _pad_reach > 0.0 and Vector2(at.x - _pad.x, at.z - _pad.z).length() < _pad_reach:
+		return &"concrete"
+	return super(at)
+
+
 func _paint_pad(middle: Vector3, size: Vector3) -> void:
 	var reach := minf(size.x, size.z) * 0.36
+	_pad = middle
+	_pad_reach = reach
 	Shapes.cylinder(_map, reach, 0.01, middle + Vector3.UP * 0.004, YELLOW)
-	Shapes.cylinder(_map, reach - 0.3, 0.01, middle + Vector3.UP * 0.008, Color(0.24, 0.26, 0.29))
+	Shapes.cylinder(_map, reach - 0.3, 0.01, middle + Vector3.UP * 0.008, Patterns.material(&"asphalt", Color(0.27, 0.29, 0.32)))
 	var front := Vector3(_layout.front.x, 0, _layout.front.y).abs()
 	var side := Vector3(front.z, 0, front.x)
 	for x: float in [-0.9, 0.9]:
@@ -284,6 +310,7 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 		&"heater":
 			Shapes.cylinder(node, 0.38, 1.0, Vector3(0, 0.62, 0), DARK)
 			Shapes.box(node, Vector3(0.3, 0.24, 0.78), Vector3(0, 0.55, 0), _glow(Color(1.0, 0.35, 0.1)))
+			_waver(_light(node, Vector3(0, 0.6, 0.55), 3.5, 0.7, Color(1.0, 0.45, 0.16)), 5)
 			Shapes.cylinder(node, 0.09, HEIGHT - 1.1, Vector3(0, HEIGHT / 2 + 0.55, 0), DARK.lightened(0.1))
 			Shapes.box(node, Vector3(0.9, 0.08, 0.9), Vector3(0, 0.05, 0), METAL.darkened(0.3))
 			return Vector3(0.9, 1.15, 0.9)

@@ -237,3 +237,81 @@ func test_volume_and_name_are_both_kept() -> void:
 	assert_eq(Settings.read("player", "name", ""), "Theo")
 	slider._slider.value = 0.0
 	assert_eq(AudioServer.get_bus_volume_linear(0), 0.0)
+
+
+# --- Footsteps ---
+
+func _steps() -> Array:
+	return heard.filter(func(sound: StringName) -> bool: return sound.begins_with("step_"))
+
+
+## Moves a body by position alone, as peers see others move, for a number of ticks.
+func _carry(body: Node3D, each_tick: Vector3, ticks: int) -> void:
+	for i in ticks:
+		body.global_position += each_tick
+		sounds._physics_process(1.0 / 60.0)
+
+
+func test_walking_makes_steps_and_standing_or_teleporting_does_not() -> void:
+	_start_round()
+	sounds.set_physics_process(false)
+	var player := game.local_player()
+	_carry(player, Vector3.ZERO, 120)
+	_carry(player, Vector3(3.0, 0, 0), 5)
+	assert_eq(_steps(), [])
+	# Two seconds at walking pace, back and forth to stay in the room.
+	for turn in 4:
+		_carry(player, Vector3(4.0 / 60.0 * (1 if turn % 2 == 0 else -1), 0, 0), 30)
+	assert_between(_steps().size(), 4, 6)
+
+
+func test_zombies_and_the_downed() -> void:
+	_start_round()
+	sounds.set_physics_process(false)
+	var zombie := _place_zombie(Vector3(0, 0, 2.0))
+	zombie.set_physics_process(false)
+	_carry(zombie, Vector3(1.5 / 60.0, 0, 0), 120)
+	assert_between(_steps().size(), 3, 5)
+	heard.clear()
+	game.state.damage_player(1, 9999.0)
+	_carry(game.local_player(), Vector3(0.9 / 60.0, 0, 0), 120)
+	assert_eq(_steps(), [], "crawling is not walking")
+
+
+func test_steps_sound_like_the_floor() -> void:
+	var expected := {&"farm": [&"grass", &"snow"], &"hospital": [&"concrete"], &"station": [&"snow"]}
+	var rooms := {&"yard": &"dirt", &"barn": &"straw", &"kitchen": &"wood", &"bay": &"concrete", &"ward": &"tile", &"tunnel": &"metal", &"bunks": &"wood"}
+	var seen := {}
+	var map_seed := 0
+	while seen.size() < 3:
+		var layout := MapGenerator.generate(map_seed)
+		map_seed += 1
+		if seen.has(layout.theme):
+			continue
+		seen[layout.theme] = true
+		var map := MapBuilder.new()
+		add_child(map)
+		map.setup(GameState.new(layout))
+		assert_has(expected[layout.theme], map.footing_at(Vector3(-20, 0, -20)), layout.theme)
+		for i in layout.rooms.size():
+			if rooms.has(layout.kinds[i]):
+				assert_eq(map.footing_at(MapLayout.cell_center(layout.rooms[i].position)), rooms[layout.kinds[i]], layout.kinds[i])
+			if layout.kinds[i] == &"pad":
+				var middle := Vector2(layout.rooms[i].position) + Vector2(layout.rooms[i].size) / 2
+				assert_eq(map.footing_at(Vector3(middle.x, 0, middle.y) * MapLayout.CELL), &"concrete")
+				assert_eq(map.footing_at(MapLayout.cell_center(layout.rooms[i].position)), &"snow")
+		map.free()
+
+
+func test_a_horde_of_steps_never_silences_a_growl() -> void:
+	_start_round()
+	sounds.set_process(false)
+	var at := game.local_player().global_position + Vector3(2, 0, 0)
+	sounds.play_at(&"growl", at)
+	var growl: AudioStreamPlayer3D = sounds._voices.filter(func(v: AudioStreamPlayer3D) -> bool: return v.playing)[0]
+	var stream := growl.stream
+	for i in 60:
+		sounds._step(at, false, MatchSounds.ZOMBIE_STEP, 1.0)
+	assert_true(growl.playing)
+	assert_eq(growl.stream, stream)
+	assert_eq(_steps().size(), MatchSounds.STEP_VOICES, "steps no nearer than those playing wait their turn")

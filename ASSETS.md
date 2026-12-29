@@ -18,12 +18,15 @@ They were cut, levelled and layered, and some were slowed down.
 | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (submitted by bart) | `Prepared SFX Library.7z` | Gunshots |
 | [Zombies Sound Pack](https://opengameart.org/content/zombies-sound-pack) | artisticdude | `zombies.zip` | Growls, deaths, one groan |
 | [Zombie moans](https://opengameart.org/content/zombie-moans) | Darsycho (**"credit is appreciated"**) | `darsycho__zombie-moans.ogg` | Groans, one death, game over |
-| [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | `100-CC0-wood-metal-SFX.zip` | Boards, shop, Lucky Coffin, hit markers |
+| [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | `100-CC0-wood-metal-SFX.zip` | Boards, shop, Lucky Coffin, hit markers, steps on metal and tile |
 | [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | rubberduck | `100-CC0-SFX.zip` | Gongs, doors, empty gun, hit markers |
 | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck | `80-CC0-creature-SFX.zip` | Player hurt, downed, revived |
 | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | `reload.wav` | Reloading |
 | [37 hits/punches](https://opengameart.org/content/37-hitspunches) | Independent.nu (submitted by qubodup) | `independent_nu_ljudbank-hits_and_punches.7z` | Hits, kills, player hurt |
 | [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack) | artisticdude | `swishes.zip` | Melee swing |
+| [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds, from pdsounds.org recordings | `[kdd]DifferentSteps_0.zip` | Footsteps |
+| [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (submitted by qubodup) | `Fantozzi-footsteps.7z` | Footsteps |
+| [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) | Corsica_S (submitted by qubodup) | `corsica_s-walking_in_snow.7z` | Footsteps in snow |
 
 The game has no credits screen yet. Nothing here requires one, but it would be the place to thank these people.
 
@@ -103,6 +106,39 @@ The exact cuts are in [tools/sounds/build.js](tools/sounds/build.js).
 | `shot_scatter` | Firearm Library: Nova_O_17P; Firearm Library: Mossberg_N_26P |
 | `shot_shotgun` | Firearm Library: Model_12_K_17P |
 | `shot_smg` | Firearm Library: Carl_Gustav_M45_G_22P |
+| `step_concrete_1` | Fantozzi: StoneL3; Different steps: gravel |
+| `step_concrete_2` | Fantozzi: StoneR2; Different steps: gravel |
+| `step_concrete_3` | Fantozzi: StoneL1; Different steps: gravel |
+| `step_concrete_4` | Fantozzi: StoneR1; Different steps: gravel |
+| `step_dirt_1` | Fantozzi: SandL1; Different steps: mud02 |
+| `step_dirt_2` | Fantozzi: SandR1; Different steps: mud02 |
+| `step_dirt_3` | Fantozzi: SandL2; Different steps: mud02 |
+| `step_dirt_4` | Fantozzi: SandR3; Different steps: mud02 |
+| `step_grass_1` | Fantozzi: SandL3; Different steps: leaves02 |
+| `step_grass_2` | Fantozzi: SandR2; Different steps: leaves01 |
+| `step_grass_3` | Fantozzi: SandL1; Different steps: leaves02 |
+| `step_grass_4` | Fantozzi: SandR3; Different steps: leaves01 |
+| `step_metal_1` | Different steps: wood03; Metal and wood: metal_sheet_05 |
+| `step_metal_2` | Different steps: wood01; Metal and wood: metal_sheet_06 |
+| `step_metal_3` | Different steps: wood03; Metal and wood: metal_sheet_05 |
+| `step_metal_4` | Different steps: wood02; Metal and wood: metal_sheet_05 |
+| `step_snow_1` | Snow and gravel: Walking_on_snow_covered_gravel_02 |
+| `step_snow_2` | Snow and gravel: Walking_on_snow_covered_gravel_05 |
+| `step_snow_3` | Snow and gravel: Walking_on_snow_covered_gravel_08 |
+| `step_snow_4` | Snow and gravel: Walking_on_snow_covered_gravel_14 |
+| `step_snow_5` | Snow and gravel: Walking_on_snow_covered_gravel_and_ice_11 |
+| `step_straw_1` | Different steps: leaves01; Different steps: wood01 |
+| `step_straw_2` | Different steps: leaves02; Different steps: wood02 |
+| `step_straw_3` | Different steps: leaves01; Different steps: wood02 |
+| `step_straw_4` | Different steps: leaves02; Different steps: wood01 |
+| `step_tile_1` | Different steps: stone01; Metal and wood: wood_hit_05 |
+| `step_tile_2` | Different steps: stone01; Metal and wood: wood_hit_08 |
+| `step_tile_3` | Different steps: stone01; Metal and wood: wood_hit_05 |
+| `step_tile_4` | Different steps: stone01; Metal and wood: wood_hit_08 |
+| `step_wood_1` | Different steps: wood01; Fantozzi: StoneL1 |
+| `step_wood_2` | Different steps: wood02; Fantozzi: StoneR1 |
+| `step_wood_3` | Different steps: wood03; Fantozzi: StoneL2 |
+| `step_wood_4` | Different steps: wood03; Fantozzi: StoneR3 |
 | `swap` | Metal and wood: tools_08 |
 | `swing_1` | Swishes: swish-9; Swishes: swish-11 |
 | `swing_2` | Swishes: swish-4; Swishes: swish-10 |

@@ -17,7 +17,7 @@ const PALETTES: Array[Dictionary] = [
 		barn = Color(0.42, 0.17, 0.14), house = Color(0.6, 0.7, 0.68), roof = Color(0.28, 0.3, 0.3), ground = Color(0.25, 0.31, 0.21), crop = Color(0.45, 0.48, 0.24)},
 	{ # First snow
 		sky = Color(0.07, 0.09, 0.15), horizon = Color(0.25, 0.3, 0.4), ambient = Color(0.55, 0.62, 0.8), moon = Color(0.8, 0.87, 1.0), moonlight = 0.6, fog = 0.02,
-		barn = Color(0.5, 0.13, 0.11), house = Color(0.66, 0.56, 0.42), roof = Color(0.78, 0.81, 0.88), ground = Color(0.68, 0.71, 0.78), crop = Color(0.5, 0.45, 0.33)},
+		barn = Color(0.5, 0.13, 0.11), house = Color(0.66, 0.56, 0.42), roof = Color(0.78, 0.81, 0.88), ground = Color(0.68, 0.71, 0.78), crop = Color(0.5, 0.45, 0.33), snowy = true},
 ]
 const TRIM := Color(0.84, 0.82, 0.76)
 const PLANK := Color(0.52, 0.39, 0.26)
@@ -48,7 +48,7 @@ func _build_room(i: int) -> void:
 		return
 	var hang := HEIGHT - 0.55
 	if kind in FarmPlan.BUILDINGS[&"house"]:
-		Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), Color(0.6, 0.56, 0.48))
+		Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
 	else:
 		# Barns are open to the rafters, crossed by beams that carry the lamp.
 		var along := 0 if room.size.x >= room.size.y else 2
@@ -60,22 +60,39 @@ func _build_room(i: int) -> void:
 			Shapes.box(_map.ceiling, beam, at, TIMBER)
 	Shapes.box(_map.ceiling, Vector3(0.03, 0.4, 0.03), middle + Vector3.UP * (HEIGHT - 0.3), TIMBER)
 	_lantern(_map.ceiling, middle + Vector3.UP * hang)
-	_light(_map, middle + Vector3.UP * (hang - 0.22), maxf(size.x, size.z) * 0.75 + 1.5, 1.5)
+	_waver(_light(_map, middle + Vector3.UP * (hang - 0.22), maxf(size.x, size.z) * 0.75 + 1.5, 2.2), i)
+	_fill_room(middle, size, LAMP)
 
 
 func _floor(kind: StringName) -> Material:
 	match kind:
 		&"yard":
-			return _ground(Color(0.38, 0.31, 0.23).lerp(_palette.ground, 0.25))
+			return Patterns.material(&"soil", Color(0.38, 0.31, 0.23).lerp(_palette.ground, 0.25))
 		&"pen":
-			return _ground(Color(0.3, 0.23, 0.16))
+			return Patterns.material(&"soil", Color(0.3, 0.23, 0.16))
 		&"garden":
-			return _ground(Color(0.26, 0.19, 0.14))
+			return Patterns.material(&"soil", Color(0.26, 0.19, 0.14))
 		&"kitchen", &"parlour":
 			return Patterns.material(&"floorboards", Color(0.44, 0.3, 0.19) if kind == &"parlour" else Color(0.5, 0.41, 0.3))
 		&"tack", &"shed":
 			return Patterns.material(&"floorboards", Color(0.36, 0.3, 0.24))
 	return Patterns.material(&"straw", STRAW.darkened(0.35))
+
+
+## The fields.
+func _ground(color: Color) -> Material:
+	return Patterns.material(&"snow" if _palette.has("snowy") else &"grass", color)
+
+
+func footing(kind: StringName) -> StringName:
+	match kind:
+		&"":
+			return &"snow" if _palette.has("snowy") else &"grass"
+		&"yard", &"pen", &"garden":
+			return &"dirt"
+		&"kitchen", &"parlour", &"tack", &"shed":
+			return &"wood"
+	return &"straw"
 
 
 func _lantern(parent: Node3D, at: Vector3) -> void:
@@ -94,7 +111,7 @@ func _inner_wall(kind: StringName) -> Material:
 		&"kitchen":
 			return Patterns.material(&"clapboard", Color(0.62, 0.66, 0.56))
 		&"parlour":
-			return Shapes.material(Color(0.56, 0.42, 0.36))
+			return Patterns.material(&"wallpaper", Color(0.6, 0.45, 0.38))
 	return Patterns.material(&"planks", PLANK)
 
 
@@ -198,7 +215,7 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 				Shapes.box(brace, Vector3(0.95, 0.14, 0.14), Vector3(0.42, HEIGHT - 0.5, 0), TIMBER).rotation.z = PI / 4
 			return Vector3(0.45, HEIGHT, 0.45)
 		&"well":
-			Shapes.cylinder(node, 0.62, 0.8, Vector3(0, 0.4, 0), _ground(Color(0.6, 0.6, 0.6)))
+			Shapes.cylinder(node, 0.62, 0.8, Vector3(0, 0.4, 0), Patterns.material(&"brick", Color(0.6, 0.6, 0.6)))
 			Shapes.cylinder(node, 0.48, 0.02, Vector3(0, 0.81, 0), Color(0.02, 0.03, 0.05))
 			for x: float in [-0.55, 0.55]:
 				Shapes.box(node, Vector3(0.1, 2.0, 0.1), Vector3(x, 1.0, 0), TIMBER)
@@ -244,6 +261,7 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 		&"stove":
 			Shapes.box(node, Vector3(0.95, 0.95, 0.8), Vector3(0, 0.5, 0), Color(0.14, 0.14, 0.16))
 			Shapes.box(node, Vector3(0.45, 0.22, 0.03), Vector3(0, 0.45, 0.41), _glow(Color(1.0, 0.35, 0.1)))
+			_waver(_light(node, Vector3(0, 0.5, 0.55), 3.5, 0.7, Color(1.0, 0.45, 0.16)), 3)
 			Shapes.cylinder(node, 0.09, HEIGHT - 0.95, Vector3(0.2, HEIGHT / 2 + 0.47, -0.2), Color(0.1, 0.1, 0.11))
 			return Vector3(1.0, 1.0, 0.9)
 		&"cupboard":
@@ -329,7 +347,7 @@ func _plant_garden(room: Rect2i) -> void:
 		for x in range(room.position.x, room.end.x):
 			var cell := Vector2i(x, y)
 			var at := MapLayout.cell_center(cell)
-			Shapes.box(_map, Vector3(CELL, 0.1, 0.5), at + Vector3.UP * 0.03, _ground(Color(0.2, 0.14, 0.1)))
+			Shapes.box(_map, Vector3(CELL, 0.1, 0.5), at + Vector3.UP * 0.03, Patterns.material(&"soil", Color(0.2, 0.14, 0.1)))
 			for n in 2:
 				if not blocked.has(cell) and _hash(x * 2 + n, y) > 0.3:
 					var pumpkin := (room.position.x + room.position.y) % 2 == 0
@@ -374,7 +392,7 @@ func _plant_fields() -> void:
 	var track := Vector2(_layout.front) * 40
 	var length := Vector3(absf(track.x) if track.x != 0 else 3.4, 0.04, absf(track.y) if track.y != 0 else 3.4)
 	var edge := (yard + Vector2(_layout.front) * (_layout.rooms[0].size.x if track.x != 0 else _layout.rooms[0].size.y) / 2) * CELL
-	Shapes.box(_map, length, Vector3(edge.x + track.x / 2, -0.03, edge.y + track.y / 2), _ground(Color(0.36, 0.29, 0.21)))
+	Shapes.box(_map, length, Vector3(edge.x + track.x / 2, -0.03, edge.y + track.y / 2), Patterns.material(&"soil", Color(0.36, 0.29, 0.21)))
 
 
 func _plant(crop: StringName, spots: Array) -> void:

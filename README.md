@@ -66,7 +66,7 @@ Open areas are rooms without a building, so the rules, doors, windows and pathfi
 To add a theme:
 
 1. Write a plan that extends `MapPlan`, like `hospital_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
-2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, props and scenery. Only props may block the way, and must fit their cells.
+2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, props, scenery, and what each floor sounds like (`footing`). Only props may block the way, and must fit their cells.
 3. Add its name to `MapGenerator.THEMES`, and a case where the plan and the look are made (`map_generator.gd`, `map_builder.gd`).
 4. Add its buildings, open area and look to the checks in `test_map.gd`.
 5. Raise `MapGenerator.VERSION` and update `GOLDEN`.
@@ -113,6 +113,18 @@ the same one, and each player has their own jacket and cap colour, on teammates 
 The sounds are CC0 recordings; [ASSETS.md](ASSETS.md) says who made each. To change one, replace its file in
 `sounds/` with a WAV of the same name and update ASSETS.md. Names ending in a number are takes of one sound, picked at random; `TAKES`
 in `match_sounds.gd` says how many there are.
+
+Footsteps follow how far each body really moves, so they need no network messages. What they sound like comes
+from the floor: dirt, grass, straw, snow, wood, tile, concrete or metal. Each theme's look says which in
+`footing`. Steps have their own few voices, so a horde's feet never cut off a growl.
+
+## Surfaces and light
+
+`patterns.gd` draws every surface in code. For each point it gives a shade, a height and a roughness, which become
+the colour, the bumps and the shine. To add one, add it to `TILE` and `BUMPS` and draw it in `_row`.
+
+Each indoor room has soft light coloured by its own lamps (`_fill_room` in `map_look.gd`), kept as bright as the
+light outdoors so that no corner hides a zombie. Lamp faces are brighter than white, and only those glow.
 
 ## More documents
 

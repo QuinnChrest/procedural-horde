@@ -11,6 +11,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Low-poly clothed characters: six zombie outfits, four ways of walking, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
 - Downing and reviving; co-op for up to four over the network
 - Local leaderboards, and an online server that is ready to host
+- Footsteps for players and zombies that change with the floor: dirt, grass, straw, snow, wood, tile, concrete and metal
+- Surfaces with grain, bumps, shine, stains and wear, and rooms lit in the colour of their own lamps
 - Recorded sound for every event, with a volume slider in the settings
 - A hit marker sound when you hit a zombie, with a ring for headshots
 - Settings in the menu and pause screen: volume, field of view, mouse sensitivity, inverting each mouse axis, an FPS counter, and the shape, colour and size of the crosshair
@@ -23,6 +25,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | Solo play, difficulty | A person: felt about right, on the first indoor maps and again on a farm |
 | Sounds | A person listened while playing: good, after the melee swing was replaced |
 | Hit marker sounds | Automatic tests, and measured against the gunshots. **Not** yet judged by a person |
+| Footsteps | Automatic tests, and a person while playing: good, after the tile and metal steps were replaced |
+| Surfaces and lighting | Screenshots of every theme, and a frame takes the GPU about half as long again (0.9 to 1.3 ms on an RTX 5070 Ti). A person played with them and it seemed good. **Not** tried on a slower PC |
 | Map generation | Automatic checks on 2,000 maps |
 | Farm look | Screenshots only |
 | Hospital and station | Automatic tests, bots and screenshots. Floor area, windows and door prices are close to the farm's. **Not** yet played or judged by a person |
@@ -77,5 +81,7 @@ Suggestions, not decisions. Roughly in order of value:
 | Where hands hold each gun | `grip`, `support` and `fetch` in `scripts/weapons/gun_designs.gd` |
 | Settings, and what they start at | `scripts/game/view_settings.gd`, `scripts/ui/settings_list.gd` |
 | How the crosshair is drawn, and what it starts as | `scripts/ui/crosshair.gd` |
+| How surfaces are drawn | `scripts/map/patterns.gd` |
+| What each floor sounds like | `footing` in each theme's look |
 | Which sound plays when, and how loud | `scripts/audio/match_sounds.gd` |
 | How a sound is made | [tools/sounds/README.md](../tools/sounds/README.md) |

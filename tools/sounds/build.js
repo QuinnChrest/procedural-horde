@@ -1,9 +1,10 @@
 // Cuts, layers and levels decoded recordings into the files in sounds/.
-// Usage: node tools/sounds/build.js <decoded folder> <output folder>
+// Usage: node tools/sounds/build.js <decoded folder> <output folder> [name filter]
+// With a filter, such as step_, only matching sounds are made, and only their packs are needed.
 // See README.md here for the whole process. Changing a recipe changes a sound.
 const fs = require('fs');
 const path = require('path');
-const [, , decoded, out] = process.argv;
+const [, , decoded, out, filter = ''] = process.argv;
 const RATE = 44100;
 const BLOCK = 441; // 10 ms
 
@@ -21,6 +22,10 @@ const misc = (n) => `x6_${n}`;
 const punch = (n) => `x8_hits_hit${n}`;
 const creature = (n) => `x9_${n}`;
 const swish = (n) => `x10_swishes_swish-${n}`;
+const step = (n) => `x11_${n}`;
+const sand = (n) => `x12_Fantozzi-footsteps_flac_Fantozzi-Sand${n}`;
+const stone = (n) => `x12_Fantozzi-footsteps_flac_Fantozzi-Stone${n}`;
+const snow = (n) => `x13_Corsica_S-Walking_in_Snow_Corsica_S-Walking_on_snow_covered_gravel_${n}`;
 const shot = (n, a, b, fade, g = 1) => ({ s: gun(n), a, b, fade, in: 0.001, g });
 const takes = (name, peak, list, layers) => list.map((item, i) => [`${name}_${i + 1}`, peak, layers(item)]);
 
@@ -65,6 +70,25 @@ const RECIPES = [
   ['round_end', 0.6, [{ s: misc('gong_01'), rate: 0.6, fade: 0.8 }]],
   ['game_over', 0.9, [{ s: misc('gong_02'), rate: 0.3, fade: 1 }, { s: misc('gong_01'), rate: 0.25, at: 1.4, g: 0.9, fade: 1.8 },
     { s: moan, a: 0.25, b: 2.85, rate: 0.7, at: 1.6, g: 0.35, fade: 0.5 }]],
+  // Footsteps. Few recordings are of exactly the right floor, so a clean step is the body
+  // and something of the floor's own is laid over it.
+  ...takes('step_dirt', 0.7, [['L1', 1], ['R1', 0.95], ['L2', 1], ['R3', 0.9]],
+    ([n, rate]) => [{ s: sand(n), rate: 0.8 * rate, fade: 0.08 }, { s: step('mud02'), rate: 0.8 * rate, g: 0.45, fade: 0.08 }]),
+  ...takes('step_grass', 0.7, [['L3', 'leaves02', 1.1], ['R2', 'leaves01', 0.9], ['L1', 'leaves02', 0.95], ['R3', 'leaves01', 1.05]],
+    ([n, leaf, rate]) => [{ s: sand(n), rate: 0.95, g: 0.6, fade: 0.08 }, { s: step(leaf), rate, g: 0.45, fade: 0.1 }]),
+  ...takes('step_straw', 0.7, [['leaves01', 1, 'wood01'], ['leaves02', 0.9, 'wood02'], ['leaves01', 0.85, 'wood02'], ['leaves02', 1.1, 'wood01']],
+    ([leaf, rate, board]) => [{ s: step(leaf), rate, fade: 0.1 }, { s: step(board), rate: 0.8, g: 0.35 }]),
+  ...takes('step_snow', 0.7, ['02', '05', '08', '14', 'and_ice_11'], (n) => [{ s: snow(n), fade: 0.12 }]),
+  ...takes('step_wood', 0.7, [['01', 1, 'L1'], ['02', 1, 'R1'], ['03', 1, 'L2'], ['03', 0.88, 'R3']],
+    ([n, rate, heel]) => [{ s: step(`wood${n}`), rate }, { s: stone(heel), g: 0.18 }]),
+  // One clean tap each. The rough stone steps have too much grit in them for a smooth floor.
+  ...takes('step_tile', 0.7, [[1, 'wood_hit_05', 1], [0.93, 'wood_hit_08', 1.1], [1.08, 'wood_hit_05', 0.88], [0.97, 'wood_hit_08', 0.95]],
+    ([rate, heel, pitch]) => [{ s: step('stone01'), rate, fade: 0.1 }, { s: wood(heel), rate: pitch, at: 0.03, g: 0.35 }]),
+  ...takes('step_concrete', 0.7, [['L3', 0.85], ['R2', 0.8], ['L1', 0.78], ['R1', 0.82]],
+    ([n, rate]) => [{ s: stone(n), rate }, { s: step('gravel'), a: 0.02, b: 0.35, g: 0.3, fade: 0.15 }]),
+  // A boot's thud, with the floor plate ringing under it. Slowed down, or it sounds like hammering.
+  ...takes('step_metal', 0.7, [['wood03', 1, 'metal_sheet_05', 0.6], ['wood01', 1.05, 'metal_sheet_06', 0.75], ['wood03', 0.9, 'metal_sheet_05', 0.52], ['wood02', 1.05, 'metal_sheet_05', 0.68]],
+    ([boot, rate, plate, slow]) => [{ s: step(boot), rate }, { s: wood(plate), rate: slow, g: 0.55, fade: 0.25 }]),
   ['shot_pistol', 0.8, [shot('1911_A_34P', 1.534, 2.34, 0.48), shot('Walther_PPQ_X_31P', 5.234, 5.64, 0.24, 0.6)], 4],
   ['shot_carbine', 0.85, [shot('Marlin_336_I_17P', 0.614, 1.62, 0.6)], 5],
   ['shot_shotgun', 0.95, [shot('Model_12_K_17P', 0.904, 2.11, 0.72)], 7],
@@ -79,6 +103,7 @@ const RECIPES = [
 // The rest are only scaled to their peak.
 const LOUDNESS = {
   groan: 0.2, growl: 0.27, zombie_death: 0.22, hit: 0.16, kill: 0.22, board_break: 0.17, board_nail: 0.13, hurt: 0.2, swing: 0.14,
+  step_dirt: 0.13, step_grass: 0.12, step_straw: 0.12, step_snow: 0.13, step_wood: 0.15, step_tile: 0.13, step_concrete: 0.13, step_metal: 0.15,
   shot_smg: 0.24, shot_lmg: 0.3, shot_rifle: 0.28, shot_pistol: 0.27, shot_carbine: 0.3,
 };
 
@@ -171,7 +196,8 @@ function writeWav(file, samples, peak) {
 }
 
 fs.mkdirSync(out, { recursive: true });
-for (const [name, peak, layers, drive = 0] of RECIPES) {
+const wanted = RECIPES.filter(([name]) => name.includes(filter));
+for (const [name, peak, layers, drive = 0] of wanted) {
   const parts = layers.map((layer) => ({ samples: cut(layer), start: Math.round((layer.at || 0) * RATE), gain: layer.g || 1 }));
   const mix = new Float32Array(Math.max(...parts.map((p) => p.samples.length + p.start)));
   for (const { samples, start, gain } of parts) {
@@ -185,4 +211,4 @@ for (const [name, peak, layers, drive = 0] of RECIPES) {
   if (target) level(mix, target);
   writeWav(path.join(out, `${name}.wav`), mix, target ? peakOf(mix) : peak);
 }
-console.log(`${RECIPES.length} sounds written to ${out}`);
+console.log(`${wanted.length} sounds written to ${out}`);

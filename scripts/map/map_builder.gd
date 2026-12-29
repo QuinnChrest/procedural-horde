@@ -57,6 +57,11 @@ func setup(state: GameState) -> void:
 	state.box_changed.connect(_refresh_box)
 
 
+## The surface someone at this point walks on. Places without a look are concrete.
+func footing_at(at: Vector3) -> StringName:
+	return _look.footing_at(at) if _look != null else &"concrete"
+
+
 func _build_edges() -> void:
 	var corners: Dictionary[Vector2i, Array] = {}
 	for edge in _layout.edges:
@@ -169,6 +174,8 @@ func _build_station(id: int) -> void:
 		glow.omni_range = 3.0
 		glow.light_energy = 0.7
 		glow.light_color = color.lightened(0.3)
+		# Or it would shine through the wall behind.
+		glow.shadow_enabled = true
 		node.add_child(glow)
 	var sign_text := "%s\n%d" % [Shop.station_title(station), Shop.station_price(station)]
 	var sign_label := Shapes.label(node, sign_text, Vector3(0, maxf(bottom + size.y, 1.7) + 0.35, size.z + 0.05))
