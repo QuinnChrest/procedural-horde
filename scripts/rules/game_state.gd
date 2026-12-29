@@ -43,6 +43,11 @@ const BOX_OFFER := 10.0
 const MELEE_COOLDOWN := 0.7
 ## Shots from other peers can bunch up on the way here.
 const FIRE_TOLERANCE := 0.06
+## Seconds to put the gun down when starting to run, and to bring it back up after.
+const LOWER_TIME := 0.2
+## A peer only shoots with the gun all the way up. Its shots and its movement can arrive
+## out of step, so the host lets one through until the gun is this far down.
+const LOWERED_TOLERANCE := 0.5
 
 var layout: MapLayout
 ## For the gun range: rounds never start, guns are free and ammo never runs out.
@@ -192,6 +197,7 @@ func predict(delta: float) -> void:
 	time_left = maxf(time_left - delta, 0.0)
 	for player: PlayerState in players.values():
 		player.cooldown = maxf(player.cooldown - delta, -FIRE_TOLERANCE)
+		_move_gun(player, delta)
 		if player.life == PlayerState.Life.DOWNED:
 			player.bleed_out = maxf(player.bleed_out - delta, 0.0)
 		if not player.action.is_empty():
@@ -228,6 +234,7 @@ func zombie_died() -> void:
 
 func _tick_player(id: int, player: PlayerState, delta: float) -> void:
 	player.cooldown = maxf(player.cooldown - delta, -FIRE_TOLERANCE)
+	_move_gun(player, delta)
 	if player.life == PlayerState.Life.DOWNED:
 		if not _is_being_revived(id):
 			player.bleed_out -= delta
@@ -252,6 +259,10 @@ func _tick_player(id: int, player: PlayerState, delta: float) -> void:
 		player.action = {}
 		_finish_action(id, done.kind, done.id)
 		player_changed.emit(id)
+
+
+static func _move_gun(player: PlayerState, delta: float) -> void:
+	player.lowered = move_toward(player.lowered, 1.0 if player.is_running else 0.0, delta / LOWER_TIME)
 
 
 func _is_being_revived(id: int) -> bool:
@@ -294,13 +305,13 @@ func _earn(id: int, amount: int) -> void:
 
 # --- Host rules: fighting ---
 
-## Spends a round if one is ready. Starts a reload when the magazine is empty.
+## Spends a round if one is ready. Nobody can shoot while running. Starts a reload when the magazine is empty.
 func try_fire(id: int) -> bool:
 	if not can_act(id):
 		return false
 	var player := players[id]
 	var weapon := player.weapon()
-	if player.cooldown > FIRE_TOLERANCE:
+	if player.cooldown > FIRE_TOLERANCE or player.lowered > LOWERED_TOLERANCE:
 		return false
 	if player.action.get("kind") == &"reload":
 		return false

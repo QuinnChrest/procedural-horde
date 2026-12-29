@@ -6,7 +6,8 @@ extends MapBuilder
 ## Guns stand in two rows on turning displays. Past them are targets at set distances.
 ## Beside the start are a mirror and one zombie in each outfit. They are only models: they
 ## swing at anyone close, but never hurt or die. Behind the start,
-## one of each walk goes up at the pace of round 1 and comes back at that of round 10.
+## one of each walk, and one short of an arm, go up at the pace of round 1 and come back at
+## that of round 10.
 
 const ROOM := Rect2i(1, 1, 12, 32)
 ## The rows of stands, furthest from the start first, and how many guns stand in each.
@@ -29,8 +30,9 @@ const MIRROR := Vector2(4.0, 2.3)
 const MIRROR_AT := 45.0
 const ZOMBIES_FROM := 42.6
 const ZOMBIE_GAP := 1.15
-## The walkers: outfit, distance from the front wall, and which of Figure.GAITS.
-const WALKERS: Array[Array] = [[0, 47.0, 0], [1, 47.65, 1], [4, 48.3, 2], [2, 48.95, 4]]
+## The walkers: outfit, distance from the front wall, which of Figure.GAITS, and the arm
+## it has lost, if any.
+const WALKERS: Array[Array] = [[0, 46.35, 0, -1], [1, 47.0, 1, -1], [4, 47.65, 2, -1], [3, 48.3, 3, -1], [2, 48.95, 4, -1], [5, 45.7, 1, Arms.LEFT]]
 const WALK_FROM := 4.0
 const WALK_TO := 15.5
 
@@ -121,7 +123,7 @@ func setup(state: GameState) -> void:
 		_build_zombie(i, Vector3(ROOM.end.x * MapLayout.CELL - 1.2, 0, ZOMBIES_FROM + i * ZOMBIE_GAP), (Outfits.ZOMBIES[i].name as String).capitalize())
 	for walker in WALKERS:
 		# Spread out, so their names can be read.
-		_build_zombie(walker[0], Vector3(WALK_FROM + 2.8 * _headings.size(), 0, walker[1]), Figure.GAITS[walker[2]].name)
+		_build_zombie(walker[0], Vector3(WALK_FROM + 2.2 * _headings.size(), 0, walker[1]), Figure.GAITS[walker[2]].name if walker[3] == -1 else "One arm", walker[3])
 
 
 func _process(delta: float) -> void:
@@ -158,8 +160,8 @@ func _walk(figure: Figure, walker: int, delta: float) -> void:
 	figure.position -= figure.basis.z * pace * delta
 
 
-func _build_zombie(outfit: int, at: Vector3, title: String) -> void:
-	var figure := Figure.create(Outfits.zombie(outfit), Zombie.SIZE)
+func _build_zombie(outfit: int, at: Vector3, title: String, lost_arm := -1) -> void:
+	var figure := Figure.create(Outfits.zombie(outfit), Zombie.SIZE, lost_arm)
 	figure.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	figure.position = at
 	figure.rotation.y = PI / 2

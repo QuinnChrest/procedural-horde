@@ -7,14 +7,19 @@ extends RefCounted
 
 const UPPER_ARM := 0.28
 const FOREARM := 0.26
-const THIGH := 0.41
-const SHIN := 0.39
+## Legs are drawn shorter than they are worn. The extra keeps knees bent when standing,
+## which leaves enough leg for a long step.
+const LEG_STRETCH := 1.05
+const THIGH := 0.41 * LEG_STRETCH
+const SHIN := 0.39 * LEG_STRETCH
 const ANKLE := 0.08
 const FINGER := 0.0115
 
 const LEATHER := Color(0.2, 0.13, 0.08)
 const GLOVE := Color(0.17, 0.16, 0.16)
 const RUBBER := Color(0.09, 0.09, 0.1)
+const FLESH := Color(0.36, 0.05, 0.045)
+const BONE := Color(0.8, 0.74, 0.6)
 
 ## sleeves and legs list left then right: long, short, torn or bare.
 ## over is worn on top: bib, jacket, tie, vest or hood. head: hair, bald, long or cap.
@@ -39,6 +44,17 @@ static var _hands: Dictionary[Array, ArrayMesh] = {}
 
 static func zombie(id: int) -> Dictionary:
 	return ZOMBIES[id % ZOMBIES.size()]
+
+
+## Which arm a zombie has lost, or -1. Two in seven have: seven shares no factor with the
+## number of outfits or of walks, so any outfit and any walk can turn up with either.
+static func lost_arm(id: int) -> int:
+	match posmod(id, 7):
+		2:
+			return Arms.LEFT
+		5:
+			return Arms.RIGHT
+	return -1
 
 
 ## Everyone in a run gets their own colour of jacket and cap. place is 0 to 3, the
@@ -68,22 +84,24 @@ static func pieces(outfit: Dictionary) -> Dictionary:
 		for side in 2:
 			var end: String = ["_l", "_r"][side]
 			result["upper_arm" + end] = _finish(_upper_arm, outfit, side)
+			result["stump" + end] = _finish(_stump, outfit, side)
 			result["forearm" + end] = _finish(_forearm, outfit, side)
-			result["thigh" + end] = _finish(_thigh, outfit, side)
-			result["shin" + end] = _finish(_shin, outfit, side)
+			result["thigh" + end] = _finish(_thigh, outfit, side, LEG_STRETCH)
+			result["shin" + end] = _finish(_shin, outfit, side, LEG_STRETCH)
 			result["foot" + end] = _finish(_foot, outfit, side)
 			result["hand" + end] = _finish(_open_hand, outfit, side)
 		_dressed[outfit.name] = result
 	return _dressed[outfit.name]
 
 
-static func _finish(draw: Callable, outfit: Dictionary, side: int) -> ArrayMesh:
+static func _finish(draw: Callable, outfit: Dictionary, side: int, stretch := 1.0) -> ArrayMesh:
 	var shaper := BodyShaper.new()
 	shaper.grime = 0.0 if outfit.has("alive") else 0.075
 	shaper.grime_seed = float(hash(outfit.name) % 97)
 	# Left pieces are drawn as right ones and turned over.
 	shaper.mirrored = side == 0
 	draw.call(shaper, outfit, side)
+	shaper.lengthen(stretch)
 	var mesh := ArrayMesh.new()
 	shaper.commit(mesh, BodyShaper.material(false))
 	return mesh
@@ -194,6 +212,14 @@ static func _upper_arm(s: BodyShaper, o: Dictionary, side: int) -> void:
 		s.loft([[0.042, 0.034, 0.038, -0.012], [0.014, 0.06, 0.064, -0.005], [-0.06, 0.066, 0.068], [-0.15, 0.072, 0.074]], color, 6, Transform3D.IDENTITY, 0.02)
 	else:
 		s.loft([[0.042, 0.034, 0.038, -0.012], [0.014, 0.06, 0.064, -0.005], [-0.03, 0.068, 0.07]], color, 6, Transform3D.IDENTITY, 0.05)
+
+
+## What is left of an upper arm that was torn off: a ragged sleeve, flesh and bone.
+static func _stump(s: BodyShaper, o: Dictionary, _side: int) -> void:
+	s.loft([[0.03, 0.03, 0.035], [0.008, 0.05, 0.054], [-0.09, 0.05, 0.052], [-0.125, 0.046, 0.048]], o.skin, 6)
+	s.loft([[-0.105, 0.05, 0.052], [-0.15, 0.043, 0.045], [-0.172, 0.022, 0.026, 0.008, 0.004]], FLESH, 6, Transform3D.IDENTITY, 0.02)
+	s.loft([[-0.15, 0.015, 0.015, 0.004, 0], [-0.2, 0.013, 0.012, 0.006, 0], [-0.225, 0.004, 0.006, 0.013, 0.004]], BONE, 5)
+	s.loft([[0.042, 0.034, 0.038, -0.012], [0.014, 0.06, 0.064, -0.005], [-0.05, 0.065, 0.067], [-0.105, 0.068, 0.07]], _sleeve_color(o), 6, Transform3D.IDENTITY, 0.05)
 
 
 static func _forearm(s: BodyShaper, o: Dictionary, side: int) -> void:

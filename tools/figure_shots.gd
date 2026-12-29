@@ -2,7 +2,7 @@ extends Node
 ## Dev tool: renders the characters to res://screenshots/: every zombie outfit from all
 ## sides, how they walk, and each gun in a teammate's hands and in your own.
 ## Run: godot --audio-driver Dummy --path . res://tools/figure_shots.tscn
-## Add -- and any of zombies, players, hands, game or range to render only those.
+## Add -- and any of zombies, players, hands, running, game or range to render only those.
 
 var _stage: Node3D
 var _camera: Camera3D
@@ -10,7 +10,7 @@ var _camera: Camera3D
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("res://screenshots")
-	var parts := {"zombies": _zombies, "players": _players, "hands": _own_hands, "game": _in_game, "range": _range}
+	var parts := {"zombies": _zombies, "players": _players, "hands": _own_hands, "running": _own_running, "game": _in_game, "range": _range}
 	var wanted := OS.get_cmdline_user_args()
 	for part: String in parts:
 		if wanted.is_empty() or part in wanted:
@@ -59,7 +59,7 @@ func _zombies() -> void:
 		figures[i].shamble(0.0, 3, 1.0)
 	await _shoot("figures_run")
 	# Each walk through half a stride and more, slow and then fast.
-	for walk: Array in [[0, "shambler"], [1, "walker"], [2, "dragger"], [4, "staggerer"]]:
+	for walk: Array in [[0, "shambler"], [1, "walker"], [2, "dragger"], [3, "lurcher"], [4, "staggerer"]]:
 		for view: Array in [["side", PI / 2, 1.35], ["front", PI, 1.35], ["fast", PI / 2, 3.65]]:
 			for i in count:
 				figures[i].rotation.y = view[1]
@@ -67,6 +67,24 @@ func _zombies() -> void:
 				figures[i]._stride = i / float(count)
 				figures[i].shamble(0.0, walk[0], 0.0)
 			await _shoot("figures_%s_%s" % [walk[1], view[0]], 0.05)
+	# One arm short, walking and then clawing with the one that is left.
+	var maimed: Array[Figure] = []
+	for i in count:
+		figures[i].visible = false
+		var figure := Figure.create(Outfits.zombie(i), Zombie.SIZE, i % 2)
+		figure.position = figures[i].position
+		_stage.add_child(figure)
+		maimed.append(figure)
+	for view: Array in [["front", PI - 0.3, -1.0], ["swing", PI - 0.7, Zombie.WINDUP]]:
+		for i in count:
+			maimed[i].rotation.y = view[1]
+			maimed[i]._pace = Vector3(0, 0, -1.35)
+			maimed[i]._stride = i / float(count)
+			maimed[i].shamble(0.0, i, 1.0 if view[2] > 0.0 else 0.0, view[2], i % 2)
+		await _shoot("figures_one_arm_%s" % view[0])
+	for i in count:
+		maimed[i].free()
+		figures[i].visible = true
 	# One swing, from the side and from the front as its victim sees it.
 	var moments: Array[float] = [0.0, 0.12, 0.2, 0.3, 0.35, 0.48]
 	for view: Array in [["side", PI / 2], ["front", PI - 0.25]]:
@@ -131,6 +149,18 @@ func _players() -> void:
 				row[i]._stride = i * 0.25
 				row[i].aim(0.0, guns[i], 0.0)
 			await _shoot("players_%s_%d" % [view[0], page + 1])
+		for view: Array in [["front", PI - 0.4], ["left", -PI / 2]]:
+			for i in 4:
+				row[i].rotation.y = view[1]
+				row[i]._pace = Vector3(0, 0, -6.0)
+				guns[i].position = Figure.gun_rest(guns[i].handling, Figure.RUNNING_PITCH) + Vector3.DOWN * Figure.RUNNING_DROP
+				guns[i].rotation = Vector3(Figure.RUNNING_PITCH, 0, 0)
+				row[i].aim(0.0, guns[i], 0.0)
+			await _shoot("players_running_%s_%d" % [view[0], page + 1])
+		for i in 4:
+			row[i]._pace = Vector3.ZERO
+			guns[i].position = Figure.gun_rest(guns[i].handling, 0.0)
+			guns[i].rotation = Vector3.ZERO
 		for progress: float in [0.15, 0.4, 0.8]:
 			for i in 4:
 				row[i].rotation.y = PI - 0.6
@@ -159,6 +189,22 @@ func _own_hands() -> void:
 		for progress: float in [0.15, 0.4, 0.8]:
 			rules.action.progress = maxf(rules.action.duration * progress - 0.25, 0.0)
 			await _shoot("hands_reload_%d_%s" % [roundi(progress * 100), id], 0.25)
+	game.free()
+
+
+## Every gun put down to run, without leaving the spot.
+func _own_running() -> void:
+	var game := GameMatch.new()
+	game.setup({seed = 0, date = "2027-01-01", daily = false, practice = true, names = {1: "Tester"}})
+	add_child(game)
+	var player := game.local_player()
+	player.teleport(player.global_position + Vector3(0, 0, -7.0))
+	player.set_physics_process(false)
+	player.command.move = Vector2(0, -1)
+	player.command.sprint = true
+	for id: StringName in Shop.WEAPONS:
+		game.state.players[1].weapons = [Shop.new_weapon(id)]
+		await _shoot("running_%s" % id, 0.5)
 	game.free()
 
 

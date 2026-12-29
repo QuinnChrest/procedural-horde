@@ -112,6 +112,34 @@ func test_impossible_hits_are_rejected() -> void:
 	assert_eq(zombie.hp, GameState.zombie_hp(1))
 
 
+func test_a_running_client_cannot_shoot_and_is_seen_running() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var runner := client.local_player()
+	var theirs := host.state.players[client_id]
+	runner.bot = WalkingBot.new()
+	runner.command.sprint = true
+	await wait_seconds(0.6)
+	assert_true(theirs.is_running)
+	var mag: int = theirs.weapon().mag
+	client.pull_trigger(true)
+	# As a cheat would, without asking its own copy first.
+	client._receive_shot.rpc_id(1, 0.0, 0.0, [])
+	await wait_seconds(0.3)
+	assert_eq(theirs.weapon().mag, mag)
+	runner.command.sprint = false
+	await wait_seconds(0.5)
+	client.pull_trigger(true)
+	await wait_seconds(0.3)
+	assert_eq(theirs.weapon().mag, mag - 1)
+	# And the other way: the host's own gun goes down on the client's screen.
+	host.local_player().bot = WalkingBot.new()
+	host.local_player().command.sprint = true
+	await wait_seconds(0.6)
+	assert_true(client.players[1].is_running())
+	assert_eq(client.state.players[1].lowered, 1.0)
+
+
 func test_client_purchase_reaches_everyone() -> void:
 	var door := host.layout.doors[0]
 	var side := 0 if door.rooms[0] == host.layout.start_room else 1

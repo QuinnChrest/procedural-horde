@@ -8,7 +8,7 @@ extends RefCounted
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 6
+const VERSION := 7
 
 ## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
 const THEMES: Array[StringName] = [&"farm", &"hospital", &"station"]

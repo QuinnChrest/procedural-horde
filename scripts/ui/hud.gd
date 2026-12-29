@@ -2,7 +2,6 @@ class_name Hud
 extends CanvasLayer
 ## Heads-up display for the local player. Reads the game state, never writes it.
 
-const HINT := "WASD move   Shift sprint   LMB shoot   R reload   V melee   E use   1/2/Q weapons   F torch   Esc menu"
 
 ## In the canvas's pixels, where every wide screen is 900 high: a 21:9 screen is filled.
 const WIDEST := 2150.0
@@ -53,7 +52,7 @@ func setup(game_match: GameMatch) -> void:
 	_perks = _label(18, 1.0, -150, right)
 	_perks.modulate = Color(1.0, 0.85, 0.5)
 	_hint = _label(15, 1.0, -30, center)
-	_hint.text = HINT
+
 	_progress = ProgressBar.new()
 	_progress.show_percentage = false
 	_progress.max_value = 1.0
@@ -114,12 +113,27 @@ func _process(delta: float) -> void:
 	_crosshair.visible = player.is_up()
 	_hint_time -= delta
 	_hint.modulate.a = clampf(_hint_time, 0.0, 0.7)
+	if _hint_time > 0.0:
+		_hint.text = hint()
 	if player.hp < _last_hp:
 		_hurt.color.a = 0.45
 	_last_hp = player.hp
 	# The screen stays red while badly hurt, clearing as health returns.
 	var floor_alpha := 0.35 * (1.0 - player.hp / player.max_hp()) if player.is_up() else 0.35
 	_hurt.color.a = move_toward(_hurt.color.a, floor_alpha, delta)
+
+
+## Which keys do what, as the player has them.
+static func hint() -> String:
+	var walk := [&"move_forward", &"move_left", &"move_back", &"move_right"].map(Controls.title)
+	var is_short := walk.all(func(key: String) -> bool: return key.length() == 1)
+	var parts := [("" if is_short else "/").join(walk) + " move"]
+	for pair: Array in [[&"sprint", "run"], [&"shoot", "shoot"], [&"reload", "reload"], [&"melee", "melee"], [&"use", "use"]]:
+		parts.append("%s %s" % [Controls.title(pair[0]), pair[1]])
+	parts.append("/".join([&"slot_1", &"slot_2", &"swap"].map(Controls.title)) + " weapons")
+	parts.append("%s torch" % Controls.title(&"flashlight"))
+	parts.append("Esc menu")
+	return "   ".join(parts)
 
 
 func _status_text(state: GameState, player: PlayerState) -> String:
@@ -132,7 +146,7 @@ func _status_text(state: GameState, player: PlayerState) -> String:
 	if player.life == PlayerState.Life.OUT:
 		return "You are out. You return next round."
 	if state.is_practice:
-		return "Gun range\nWalk up to a gun and press E. Ammo never runs out."
+		return "Gun range\nWalk up to a gun and press %s. Ammo never runs out." % Controls.title(&"use")
 	if state.phase == GameState.Phase.INTERMISSION:
 		if state.round_number == 0:
 			return "%s\nFirst round in %d" % [_match.layout.title, ceili(state.time_left)]
@@ -160,29 +174,30 @@ func _prompt_text(target: Array) -> String:
 	if target.is_empty():
 		return ""
 	var state := _match.state
+	var key := Controls.title(&"use")
 	var id: int = target[1]
 	match target[0]:
 		&"window":
-			return "Hold E: board up window" if state.windows[id] < GameState.MAX_BOARDS else ""
+			return "Hold %s: board up window" % key if state.windows[id] < GameState.MAX_BOARDS else ""
 		&"player":
-			return "Hold E: revive %s" % state.players[id].name
+			return "Hold %s: revive %s" % [key, state.players[id].name]
 		&"door":
 			var door := _match.layout.doors[id]
-			return "E: open %s (%d)" % ["gate" if _match.layout.is_fence(door.edge) else "door", door.cost]
+			return "%s: open %s (%d)" % [key, "gate" if _match.layout.is_fence(door.edge) else "door", door.cost]
 		&"station":
 			var station := _match.layout.stations[id]
 			var offer := state.quote(_match.local_id(), id)
 			if state.is_practice:
-				return "E: pick up the %s" % Shop.station_title(station)
+				return "%s: pick up the %s" % [key, Shop.station_title(station)]
 			if offer.refusal != "":
 				return "%s: %s" % [Shop.station_title(station), offer.refusal.to_lower()]
 			if station.kind == &"box":
 				if state.box.phase == GameState.Box.OFFERING:
-					return "E: take the %s" % Shop.WEAPONS[state.box.weapon].title
-				return "E: random weapon (%d)" % offer.price
+					return "%s: take the %s" % [key, Shop.WEAPONS[state.box.weapon].title]
+				return "%s: random weapon (%d)" % [key, offer.price]
 			if station.kind == &"perk":
-				return "E: %s (%d)\n%s" % [Shop.PERKS[station.item].title, offer.price, Shop.PERKS[station.item].text]
+				return "%s: %s (%d)\n%s" % [key, Shop.PERKS[station.item].title, offer.price, Shop.PERKS[station.item].text]
 			if station.kind == &"weapon" and state.players[_match.local_id()].weapon_slot(station.item) != -1:
-				return "E: %s ammo (%d)" % [Shop.station_title(station), offer.price]
-			return "E: %s (%d)" % [Shop.station_title(station), offer.price]
+				return "%s: %s ammo (%d)" % [key, Shop.station_title(station), offer.price]
+			return "%s: %s (%d)" % [key, Shop.station_title(station), offer.price]
 	return ""

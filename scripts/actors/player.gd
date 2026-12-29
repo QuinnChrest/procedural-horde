@@ -19,6 +19,23 @@ const TOE_IN := 0.05
 ## Your own shoulders and elbows, as seen from the camera. Left first.
 const SHOULDERS: Array[Vector3] = [Vector3(-0.12, -0.33, -0.08), Vector3(0.17, -0.42, 0.14)]
 const ELBOWS: Array[Vector3] = [Vector3(-0.8, -1, 0), Vector3(0.5, -1, 0.2)]
+## How your own gun is held while running: down and across the body.
+const LOWERED_BY := Vector3(-0.03, -0.1, 0.03)
+const LOWERED_TURN := Vector3(-0.4, 0.35, 0.5)
+## Metres to a step, and how much longer it gets for every metre a second.
+const STEP := 0.9
+const STEP_REACH := 0.2
+## How far your gun sways when walking, in metres and radians, and how many times
+## further when running.
+const SWAY := Vector3(0.014, 0.009, 0.0)
+const SWAY_TURN := Vector3(0.012, 0.014, 0.022)
+const RUNNING_SWAY := 2.6
+## The same for your head. It only moves and tips. It never turns away from where you
+## aim, so shots still land on the crosshair.
+const HEAD_SWAY := Vector2(0.008, 0.011)
+const HEAD_TIP := 0.003
+## Seconds the gun is up again to swing it while running.
+const JAB_TIME := 0.35
 ## Half the depth of a body, which lies on the ground when downed.
 const LYING_HEIGHT := 0.13
 
@@ -41,6 +58,18 @@ var _reflected_gun: GunModel
 var _gun: GunModel
 var _torch: SpotLight3D
 var _remote_position := Vector3.ZERO
+## Client only: whether the host says this teammate is running.
+var _remote_running := false
+## True when the trigger was pulled before the gun was back up.
+var _is_shot_waiting := false
+## Where it is in a stride, as an angle: a full turn is two steps.
+var _beat := 0.0
+## How much it sways: 0 standing, 1 walking, and more when running.
+var _effort := 0.0
+var _speed := 0.0
+var _last_seen := Vector3.INF
+var _eye_height := EYE
+var _since_jab := INF
 ## Own positions by command sequence, to compare with the host's answers.
 var _history: Dictionary[int, Vector3] = {}
 
@@ -89,6 +118,20 @@ func eye_position() -> Vector3:
 	return global_position + Vector3.UP * (EYE if state().is_up() else DOWNED_EYE)
 
 
+## Running is only ever forwards, whichever keys are held.
+func is_running() -> bool:
+	if not state().is_up() or _match.state.is_over():
+		return false
+	if not is_local() and not _match.is_host():
+		return _remote_running
+	return command.sprint and command.move.y < 0.0
+
+
+## False while running, and until the gun is back up afterwards.
+func is_gun_ready() -> bool:
+	return not is_running() and state().lowered == 0.0
+
+
 func teleport(to: Vector3) -> void:
 	global_position = to
 	velocity = Vector3.ZERO
@@ -116,7 +159,7 @@ func _simulate(delta: float) -> void:
 	var speed := 0.0
 	match state().life:
 		PlayerState.Life.UP:
-			speed = (SPRINT if command.sprint and command.move.y < 0.0 else WALK) * state().move_speed()
+			speed = (SPRINT if is_running() else WALK) * state().move_speed()
 		PlayerState.Life.DOWNED:
 			speed = CRAWL
 	if _match.state.is_over():
@@ -137,11 +180,12 @@ func _follow_host(delta: float) -> void:
 
 
 ## Client only. The host says where this body was after the given command.
-func apply_host_position(pos: Vector3, yaw: float, pitch: float, sequence: int) -> void:
+func apply_host_position(pos: Vector3, yaw: float, pitch: float, sequence: int, running: bool) -> void:
 	if not is_local():
 		_remote_position = pos
 		command.yaw = yaw
 		command.pitch = pitch
+		_remote_running = running
 		return
 	if not _history.has(sequence):
 		return
@@ -166,12 +210,23 @@ func _gather_input() -> void:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not _match.show_hud:
 			move = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 		command.set_from(move, command.yaw, command.pitch, Input.is_action_pressed(&"sprint"))
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed(&"shoot"):
-			_match.pull_trigger(Input.is_action_just_pressed(&"shoot"))
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			hold_trigger(Input.is_action_pressed(&"shoot"), Input.is_action_just_pressed(&"shoot"))
 	_match.send_command(command)
 	use_target = _find_use_target()
 	if not _held_target.is_empty() and use_target != _held_target:
 		release_use()
+
+
+## Called every tick. A click just after running shoots as soon as the gun is up.
+func hold_trigger(is_held: bool, just_pressed: bool) -> void:
+	if not is_gun_ready():
+		_is_shot_waiting = just_pressed or (_is_shot_waiting and (is_held or not is_running()))
+		return
+	# A quick click, or a turn of the wheel, can be over before this looks.
+	if is_held or just_pressed or _is_shot_waiting:
+		_match.pull_trigger(just_pressed or _is_shot_waiting)
+	_is_shot_waiting = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -274,11 +329,31 @@ func _place_camera(smoothing: float) -> void:
 	var viewed := watched()
 	var eye := EYE if viewed.state().is_up() else DOWNED_EYE
 	var origin := viewed.get_global_transform_interpolated().origin
-	var height := lerpf(camera.global_position.y - origin.y, eye, smoothing)
-	camera.global_transform = Transform3D(viewed.command.aim_basis(), origin + Vector3.UP * height)
+	# Kept apart from the camera, which also bobs.
+	_eye_height = lerpf(_eye_height, eye, smoothing)
+	var aim := viewed.command.aim_basis()
+	var effort := viewed._effort
+	var bob := aim.x * sin(viewed._beat) * HEAD_SWAY.x + Vector3.UP * cos(viewed._beat * 2.0) * HEAD_SWAY.y
+	camera.global_transform = Transform3D(aim * Basis(Vector3.BACK, -sin(viewed._beat) * HEAD_TIP * effort),
+			origin + Vector3.UP * _eye_height + bob * effort)
+
+
+## Steps follow how far the body really moves, as their sounds do.
+func _stride_on(delta: float) -> void:
+	var here := get_global_transform_interpolated().origin
+	var moved := here.distance_to(_last_seen) if _last_seen != Vector3.INF else 0.0
+	_last_seen = here
+	if delta <= 0.0 or moved > Figure.JUMP:
+		return
+	_speed = lerpf(_speed, moved / delta, 1.0 - exp(-12.0 * delta))
+	_beat = fposmod(_beat + moved / (STEP + STEP_REACH * _speed) * PI, TAU)
+	var goal := clampf(_speed / WALK, 0.0, 1.0) * lerpf(1.0, RUNNING_SWAY, state().lowered) if state().is_up() else 0.0
+	_effort = lerpf(_effort, goal, 1.0 - exp(-10.0 * delta))
 
 
 func _process(delta: float) -> void:
+	_since_jab += delta
+	_stride_on(delta)
 	_hold_gun(delta)
 	if camera != null:
 		_place_camera(minf(delta * 10.0, 1.0))
@@ -309,8 +384,13 @@ func _hold_gun(delta: float) -> void:
 ## gun, which is a new one after a change. in_view is for the gun in front of your eyes.
 func _carry(gun: GunModel, holder: Node3D, in_view: bool, delta: float) -> GunModel:
 	var held: StringName = state().weapon().id
-	var pitch := Figure.gun_pitch(gun, command.pitch) if gun != null else command.pitch
-	var rest: Vector3 = GunDesigns.HANDLING[held].hold if in_view else Figure.gun_rest(GunDesigns.HANDLING[held], pitch)
+	# Up again to reload it or to strike with it.
+	var down := smoothstep(0.0, 1.0, state().lowered) if _since_jab > JAB_TIME else 0.0
+	if gun != null:
+		down *= 1.0 - gun.tilt_amount()
+	var pitch := lerpf(Figure.gun_pitch(gun, command.pitch) if gun != null else command.pitch, Figure.RUNNING_PITCH, down)
+	var rest: Vector3 = own_hold(held, down) if in_view else Figure.gun_rest(GunDesigns.HANDLING[held], pitch) + Vector3.DOWN * Figure.RUNNING_DROP * down
+	rest += sway(_beat) * _effort
 	if gun == null or gun.id != held:
 		if gun != null:
 			gun.queue_free()
@@ -322,12 +402,30 @@ func _carry(gun: GunModel, holder: Node3D, in_view: bool, delta: float) -> GunMo
 	gun.visible = state().is_up()
 	var action := state().action
 	gun.reloading = clampf(action.progress / action.duration, 0.0, 1.0) if action.get("kind") == &"reload" else -1.0
-	var turn := Vector3(0, TOE_IN, 0) if in_view else Vector3(pitch, 0, 0)
+	var turn := own_turn(down) if in_view else Vector3(pitch, 0, 0)
 	if in_view:
-		turn += gun.handling.reload.tilt * gun.tilt_amount()
+		turn += gun.handling.reload.tilt * gun.tilt_amount() + sway_turn(_beat) * _effort
 	gun.position = gun.position.lerp(rest, minf(delta * 14.0, 1.0))
 	gun.rotation = gun.rotation.lerp(turn, minf(delta * 12.0, 1.0))
 	return gun
+
+
+## Where your own gun is held, and how it is turned, with it down by this much.
+static func own_hold(gun: StringName, down: float) -> Vector3:
+	return GunDesigns.HANDLING[gun].hold + LOWERED_BY * down
+
+
+static func own_turn(down: float) -> Vector3:
+	return Vector3(0, TOE_IN, 0) + LOWERED_TURN * down
+
+
+## A figure of eight: across once and down twice in every two steps.
+static func sway(beat: float) -> Vector3:
+	return Vector3(sin(beat), cos(beat * 2.0), 0) * SWAY
+
+
+static func sway_turn(beat: float) -> Vector3:
+	return Vector3(cos(beat * 2.0), -sin(beat), -sin(beat)) * SWAY_TURN
 
 
 ## Gives you a body that only mirrors show, posed as teammates see you.
@@ -360,6 +458,7 @@ func show_shot() -> void:
 
 
 func jab_gun() -> void:
+	_since_jab = 0.0
 	for gun: GunModel in [_gun, _reflected_gun]:
 		if gun != null:
 			gun.position += Vector3(0, -0.036, -0.21)

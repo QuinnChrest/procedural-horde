@@ -15,6 +15,8 @@ var bends: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 ## How far each shoulder had to move for its hand to reach. For tests.
 var stretch: Array[float] = [0.0, 0.0]
 var hands: Array[MeshInstance3D] = []
+## The arm that ends in a stump, or -1. Its lower pieces still move, but are hidden.
+var lost := -1
 var _outfit: Dictionary
 var _in_hand := false
 var _uppers: Array[MeshInstance3D] = []
@@ -25,8 +27,9 @@ var _grips: Array[Dictionary] = [{}, {}]
 
 
 ## in_hand is for your own view: never pokes into walls or casts shadows.
-static func create(outfit: Dictionary, in_hand := false) -> Arms:
+static func create(outfit: Dictionary, in_hand := false, lost_arm := -1) -> Arms:
 	var arms := Arms.new()
+	arms.lost = lost_arm
 	arms._outfit = outfit
 	arms._in_hand = in_hand
 	arms.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -36,6 +39,10 @@ static func create(outfit: Dictionary, in_hand := false) -> Arms:
 		arms._lowers.append(arms._add(pieces["forearm" + end]))
 		arms.hands.append(arms._add(pieces["hand" + end]))
 		arms._open.append(pieces["hand" + end])
+	if lost_arm != -1:
+		arms._uppers[lost_arm].mesh = pieces["stump" + ["_l", "_r"][lost_arm]]
+		arms._lowers[lost_arm].visible = false
+		arms.hands[lost_arm].visible = false
 	return arms
 
 

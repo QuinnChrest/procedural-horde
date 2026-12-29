@@ -26,6 +26,9 @@ const DARK := Color(0.12, 0.13, 0.15)
 const RED := Color(0.75, 0.08, 0.07)
 const GREEN := Color(0.25, 0.42, 0.37)
 const GLASS := Color(0.08, 0.11, 0.15)
+const PAINT := Color(0.72, 0.6, 0.15)
+## How much of the bay's front is a gate, about as wide as the road outside.
+const GATEWAY := 6.0
 const LEAF := Color(0.16, 0.24, 0.13)
 ## Height of the floors above the one you play on.
 const UPSTAIRS := 6.4
@@ -52,8 +55,8 @@ func _build_part(i: int, room: Rect2i) -> void:
 	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
 	Shapes.box(_map, size + Vector3.UP * 0.04, middle + Vector3.DOWN * 0.02, _floor(kind))
 	if _layout.building_of[i] == MapLayout.OUTSIDE:
-		if kind == &"bay":
-			_paint_bay(middle, size)
+		if kind == &"bay" and room == _layout.rooms[i]:
+			_paint_parking(middle, size)
 		return
 	Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), Patterns.material(&"tiles", Color(0.7, 0.72, 0.7)))
 	var along := 0 if size.x >= size.z else 2
@@ -114,12 +117,27 @@ func footing(kind: StringName) -> StringName:
 	return &"tile"
 
 
-## Yellow lines across the bay, clear of the lamp in the middle.
-func _paint_bay(middle: Vector3, size: Vector3) -> void:
-	var front := Vector3(absf(_layout.front.x), 0, absf(_layout.front.y))
-	var side := Vector3(front.z, 0, front.x)
-	for n: float in [-0.3, -0.1, 0.1, 0.3]:
-		Shapes.box(_map, front * size.dot(front) * 0.5 + side * 0.12 + Vector3.UP * 0.01, middle + side * size.dot(side) * n + Vector3.UP * 0.005, Color(0.72, 0.6, 0.15))
+## Parking spaces as wide as the ambulance's, on both sides of it for as far as the bay
+## goes, closed at the back and open towards the road.
+func _paint_parking(middle: Vector3, size: Vector3) -> void:
+	var front := Vector3(_layout.front.x, 0, _layout.front.y)
+	var side := Vector3(absf(front.z), 0, absf(front.x))
+	var parked := _layout.props.filter(func(prop: Dictionary) -> bool: return prop.kind == &"ambulance")
+	var cells: Array = parked[0].cells
+	var at := (MapLayout.cell_center(cells[0]) + MapLayout.cell_center(cells[-1])) / 2
+	var width := HospitalPlan.PARKING * CELL
+	var length := HospitalPlan.AMBULANCE.y * CELL + 0.6
+	var reach := size.dot(side) / 2
+	var from := (at - middle).dot(side) - width / 2
+	while from - width > -reach:
+		from -= width
+	var to := from
+	while to + width < reach:
+		to += width
+	var across := middle + front * (at - middle).dot(front) + Vector3.UP * 0.005
+	for n in roundi((to - from) / width) + 1:
+		Shapes.box(_map, front.abs() * length + side * 0.12 + Vector3.UP * 0.01, across + side * (from + n * width), PAINT)
+	Shapes.box(_map, side * (to - from + 0.12) + front.abs() * 0.12 + Vector3.UP * 0.01, across + side * (from + to) / 2 - front * length / 2, PAINT)
 
 
 func _inner_wall(kind: StringName) -> Material:
@@ -163,12 +181,37 @@ func _trim() -> Color:
 	return CONCRETE
 
 
+## Where the road meets the bay.
+func _gate() -> Vector3:
+	var bay := _layout.rooms[0]
+	var size := Vector3(bay.size.x, 0, bay.size.y) * CELL
+	var front := Vector3(_layout.front.x, 0, _layout.front.y)
+	return Vector3(bay.position.x, 0, bay.position.y) * CELL + size / 2 + front * absf(size.dot(front)) / 2
+
+
+func _is_in_gateway(at: Vector3) -> bool:
+	return at.distance_to(_gate()) < GATEWAY / 2
+
+
 func _fence(edge: Vector3i, at: Vector3, top: float) -> void:
+	if _is_in_gateway(at):
+		# A steel gate, shut.
+		for y: float in [0.12, top - 0.05]:
+			Shapes.box(_map, _along(edge, 0.09, 0.09), at + Vector3.UP * y, STEEL.darkened(0.2))
+		var along := _along(edge, 0.0, 0.0)
+		for n in 6:
+			Shapes.box(_map, Vector3(0.05, top - 0.15, 0.05), at + along * ((n + 0.5) / 6 - 0.5) + Vector3.UP * top / 2, STEEL.darkened(0.2))
+		if top > 1.0:
+			Shapes.box(_map, _along(edge, 0.2, 0.12), at + Vector3.UP * 0.75, RED)
+		return
 	Shapes.box(_map, _along(edge, top - 0.08, 0.2), at + Vector3.UP * (top - 0.08) / 2, _siding(&"wall"))
 	Shapes.box(_map, _along(edge, 0.08, 0.3), at + Vector3.UP * (top - 0.04), CONCRETE)
 
 
 func _fence_post(at: Vector3) -> void:
+	if _is_in_gateway(at):
+		Shapes.box(_map, Vector3(0.12, 1.25, 0.12), at + Vector3.UP * 0.63, STEEL.darkened(0.35))
+		return
 	Shapes.box(_map, Vector3(0.32, 1.36, 0.32), at + Vector3.UP * 0.68, _siding(&"wall"))
 	Shapes.box(_map, Vector3(0.4, 0.08, 0.4), at + Vector3.UP * 1.38, CONCRETE)
 
@@ -247,7 +290,7 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			return Vector3(0.36, 4.2, 0.36)
 		&"ambulance":
 			_ambulance(node)
-			return Vector3(2.9, 1.95, 1.35)
+			return Vector3(5.7, 2.7, 2.2)
 		&"cave_in":
 			_cave_in(node)
 			return Vector3(1.5, HEIGHT, 1.5)
@@ -263,13 +306,7 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			for n in 6:
 				Shapes.box(node, Vector3(0.42, 0.28, 0.08), Vector3((n - 2.5) * 0.42, 0.85, 0), RED if n % 2 == 0 else WHITE)
 			return Vector3(2.55, 1.0, 0.6)
-		&"skip":
-			Shapes.box(node, Vector3(2.4, 1.0, 1.2), Vector3(0, 0.62, 0), Patterns.material(&"corrugated", Color(0.2, 0.34, 0.28)))
-			for x: float in [-0.6, 0.6]:
-				Shapes.box(node, Vector3(1.18, 0.07, 1.26), Vector3(x, 1.17, 0), DARK).rotation.x = 0.05
-			for x: float in [-0.95, 0.95]:
-				Shapes.box(node, Vector3(0.2, 0.14, 1.0), Vector3(x, 0.07, 0), DARK)
-			return Vector3(2.45, 1.2, 1.3)
+
 		&"bench":
 			Shapes.box(node, Vector3(2.2, 0.08, 0.5), Vector3(0, 0.48, 0), Patterns.material(&"planks", TIMBER.lightened(0.15)))
 			Shapes.box(node, Vector3(2.2, 0.4, 0.07), Vector3(0, 0.82, -0.26), Patterns.material(&"planks", TIMBER.lightened(0.15)))
@@ -466,20 +503,42 @@ func _scatter_bricks() -> void:
 				Shapes.box(_map, Vector3(0.24, 0.1, 0.12), at + Vector3.UP * 0.05, _siding(&"main") if n % 2 == 0 else CONCRETE).rotation.y = n * 1.3
 
 
+## As big as a real one: a tall box behind a van's cab, with its nose to the road.
 func _ambulance(node: Node3D) -> void:
-	Shapes.box(node, Vector3(1.95, 1.35, 1.25), Vector3(-0.42, 1.05, 0), WHITE)
-	Shapes.box(node, Vector3(0.55, 0.95, 1.2), Vector3(0.8, 0.86, 0), WHITE)
-	Shapes.box(node, Vector3(0.36, 0.5, 1.15), Vector3(1.24, 0.62, 0), WHITE)
-	Shapes.box(node, Vector3(0.04, 0.4, 1.02), Vector3(1.09, 1.1, 0), GLASS)
-	Shapes.box(node, Vector3(0.05, 0.14, 1.1), Vector3(1.42, 0.45, 0), DARK)
-	Shapes.box(node, Vector3(0.22, 0.12, 0.9), Vector3(0.4, 1.78, 0), RED)
+	var van := Node3D.new()
+	if node.basis.x.dot(Vector3(_layout.front.x, 0, _layout.front.y)) < 0:
+		van.rotation.y = PI
+	node.add_child(van)
+	Shapes.box(van, Vector3(5.3, 0.3, 1.8), Vector3(-0.05, 0.42, 0), DARK)
+	Shapes.box(van, Vector3(3.6, 1.95, 2.1), Vector3(-1.0, 1.5, 0), WHITE)
+	Shapes.box(van, Vector3(1.15, 0.72, 1.96), Vector3(1.37, 0.86, 0), WHITE)
+	Shapes.box(van, Vector3(0.95, 0.68, 1.8), Vector3(1.27, 1.55, 0), GLASS)
+	Shapes.box(van, Vector3(0.95, 0.07, 1.88), Vector3(1.24, 1.92, 0), WHITE)
+	Shapes.box(van, Vector3(0.85, 0.52, 1.9), Vector3(2.35, 0.76, 0), WHITE)
+	# The windscreen leans back from the bonnet to the roof.
+	Shapes.box(van, Vector3(0.05, 0.96, 1.74), Vector3(1.88, 1.47, 0), GLASS).rotation.z = 0.42
+	Shapes.box(van, Vector3(0.05, 0.24, 1.1), Vector3(2.79, 0.8, 0), DARK)
+	Shapes.box(van, Vector3(0.1, 0.18, 2.0), Vector3(2.79, 0.46, 0), STEEL.darkened(0.3))
+	Shapes.box(van, Vector3(0.3, 0.16, 1.6), Vector3(0.5, 2.56, 0), RED)
+	Shapes.box(van, Vector3(0.12, 0.14, 2.0), Vector3(-2.79, 0.5, 0), STEEL.darkened(0.3))
+	# The back doors.
+	Shapes.box(van, Vector3(0.02, 1.7, 0.03), Vector3(-2.81, 1.5, 0), DARK)
 	for z: float in [-1.0, 1.0]:
-		Shapes.box(node, Vector3(2.96, 0.14, 0.02), Vector3(-0.02, 0.72, z * 0.625), RED)
-		Shapes.box(node, Vector3(0.5, 0.15, 0.02), Vector3(-0.42, 1.3, z * 0.63), RED)
-		Shapes.box(node, Vector3(0.15, 0.5, 0.02), Vector3(-0.42, 1.3, z * 0.635), RED)
-		Shapes.box(node, Vector3(0.4, 0.34, 0.02), Vector3(0.82, 1.1, z * 0.605), GLASS)
-		for x: float in [-0.85, 0.9]:
-			Shapes.cylinder(node, 0.3, 0.2, Vector3(x, 0.3, z * 0.55), DARK).rotation.x = PI / 2
+		Shapes.box(van, Vector3(0.02, 0.5, 0.6), Vector3(-2.81, 1.85, z * 0.48), GLASS)
+		Shapes.box(van, Vector3(0.05, 0.22, 0.05), Vector3(-2.83, 1.35, z * 0.1), STEEL)
+		Shapes.box(van, Vector3(0.03, 0.3, 0.14), Vector3(-2.81, 0.85, z * 0.93), RED)
+		Shapes.box(van, Vector3(0.05, 0.17, 0.26), Vector3(2.79, 0.8, z * 0.76), WHITE.lightened(0.5))
+		Shapes.box(van, Vector3(3.6, 0.24, 0.02), Vector3(-1.0, 1.0, z * 1.055), RED)
+		Shapes.box(van, Vector3(1.15, 0.24, 0.02), Vector3(1.37, 1.0, z * 0.985), RED)
+		Shapes.box(van, Vector3(0.75, 0.22, 0.02), Vector3(-1.0, 1.75, z * 1.06), RED)
+		Shapes.box(van, Vector3(0.22, 0.75, 0.02), Vector3(-1.0, 1.75, z * 1.065), RED)
+		Shapes.box(van, Vector3(0.06, 0.68, 0.03), Vector3(0.85, 1.55, z * 0.9), WHITE)
+		Shapes.box(van, Vector3(0.02, 1.1, 0.02), Vector3(0.84, 1.0, z * 0.985), DARK)
+		Shapes.box(van, Vector3(0.16, 0.04, 0.03), Vector3(1.0, 0.84, z * 0.99), DARK)
+		Shapes.box(van, Vector3(0.1, 0.26, 0.14), Vector3(1.72, 1.35, z * 1.02), DARK)
+		for x: float in [-1.75, 1.95]:
+			Shapes.cylinder(van, 0.4, 0.26, Vector3(x, 0.4, z * 0.94), DARK).rotation.x = PI / 2
+			Shapes.cylinder(van, 0.2, 0.28, Vector3(x, 0.4, z * 0.94), STEEL).rotation.x = PI / 2
 
 
 # --- Town ---
@@ -490,9 +549,7 @@ func _build_land() -> void:
 	var front := Vector3(_layout.front.x, 0, _layout.front.y)
 	var side := Vector3(front.z, 0, front.x)
 	var extent := Vector3(_layout.size.x, 0, _layout.size.y) * CELL
-	var bay := _layout.rooms[0]
-	var bay_size := Vector3(bay.size.x, 0, bay.size.y) * CELL
-	var gate := Vector3(bay.position.x, 0, bay.position.y) * CELL + bay_size / 2 + front * absf(bay_size.dot(front)) / 2
+	var gate := _gate()
 	Shapes.box(_map, front.abs() * 60 + side.abs() * 7.0 + Vector3.UP * 0.04, gate + front * 30 + Vector3.DOWN * 0.03, _ground(Color(0.15, 0.16, 0.17)))
 	for n in 14:
 		Shapes.box(_map, front.abs() * 1.8 + side.abs() * 0.14 + Vector3.UP * 0.01, gate + front * (3.0 + n * 4.0), Color(0.6, 0.6, 0.55))

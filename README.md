@@ -8,9 +8,9 @@ Built with Godot 4.8.
 - **Test:** `bash tools/run_tests.sh` runs every test file in parallel. Needs Node for the leaderboard server.
 - **Test co-op:** `bash tools/test_coop.sh` runs two real copies playing together, both controlled by bots, with a leaderboard server.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
-- **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, and one of each walk, to look at.
+- **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, one of each walk and one short of an arm, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`. Add `-- sheets`, `hands`, `map` or names of guns, such as `goose`, for only those.
-- **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `game` or `range` for only those.
+- **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game` or `range` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
@@ -62,7 +62,7 @@ Each seed picks one of three themes, all equally likely:
 
 - **Farm:** a fenced yard, with a farmhouse, a barn and a stable or coop around it. There are three kinds, or plots:
   a great barn to run through from the yard to a paddock, a silo in the middle of the yard, or a maze cut through the corn.
-- **Hospital:** wards and corridors behind an ambulance bay. The plots are a courtyard with corridors in a ring round
+- **Hospital:** wards and corridors behind an ambulance bay, where parking spaces are painted around the parked ambulance. The plots are a courtyard with corridors in a ring round
   it, an open ward cut into lanes by curtains, or a collapsed corridor with a way round through the rooms behind.
 - **Station:** a polar research station. Two huts joined by a tunnel, with a landing pad and a generator. The plots are
   a crashed plane to run through, a radar dome to circle, or containers stacked into a maze.
@@ -116,8 +116,12 @@ the joints. Clothes are real shapes, not just colours. Each zombie's outfit come
 the same one, and each player has their own jacket and cap colour, on teammates and on your own sleeves.
 
 - To add a zombie outfit, add a row to `Outfits.ZOMBIES`.
-- Zombies walk in one of four ways: `Figure.GAITS` has a steady walker (two in five), a shambler, one that drags a
-  leg and one that staggers. The zombie's id picks, and it changes nothing about speed or damage.
+- Zombies walk in one of five ways: `Figure.GAITS` has a steady walker, a shambler, one that drags a lame leg behind
+  it, a lurcher and one that staggers. Quick ones break into a run. The zombie's id picks, and it changes nothing
+  about speed or damage.
+- Two zombies in seven have lost an arm (`Outfits.lost_arm`, also from the id), whatever they wear and however they
+  walk. They strike with the other one, just as hard.
+- However a zombie leans, its hips give way to keep its head in place (`Figure.NECK_ROOM`).
 - Walking follows how far a figure really moves, so it needs no network messages. A zombie's swing is sent along
   with its position, and lands at `Zombie.WINDUP`, when the host deals the damage.
 - Zombies dig themselves out of the ground where they spawn (`Figure.rise`, `burrow.gd`), for `Zombie.RISE_TIME`.
@@ -131,6 +135,22 @@ the same one, and each player has their own jacket and cap colour, on teammates 
 - A zombie's head must stay above `Zombie.HEAD_HEIGHT` and inside its capsule in every pose, or shots at it
   would miss or not count as headshots. While it climbs or digs, the capsule leans with the body instead.
   `test_figures.gd` and `test_windows.gd` check this, and that hands stay on every gun.
+
+## Running
+
+Nobody can shoot while running, which is only ever forwards. The gun goes down, and takes `GameState.LOWER_TIME` to
+come back up; a click meanwhile is kept until it has. Reloading and melee still work. Each peer checks this
+before it shoots, and the host checks it again in `try_fire`, with some tolerance because shots and movement can
+arrive out of step. Whether a teammate is running is sent along with their position.
+
+Your gun and view sway as you walk, and more as you run (`SWAY` and `HEAD_SWAY` in `player.gd`), in time with the
+footsteps. The view never turns away from where you aim, so shots still land on the crosshair.
+
+## Controls
+
+Players can change every key and mouse button in the settings, with two for each action; Escape always opens the menu.
+`controls.gd` holds the actions, what they start with and what is saved. Text that names a key must ask `Controls.title`
+for it. To add an action, give it a row in both `TITLES` and `DEFAULTS`.
 
 ## Sounds
 

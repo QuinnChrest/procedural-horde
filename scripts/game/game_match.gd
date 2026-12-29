@@ -235,6 +235,8 @@ func crowd_push(zombie: Zombie) -> Vector3:
 # --- Host simulation ---
 
 func _physics_process(delta: float) -> void:
+	for id in players:
+		state.players[id].is_running = players[id].is_running()
 	if not is_host():
 		state.predict(delta)
 		return
@@ -341,6 +343,8 @@ func pull_trigger(just_pressed: bool) -> void:
 	var player := local_player()
 	var weapon := player.state().weapon()
 	var stats: Dictionary = Shop.WEAPONS[weapon.id]
+	if not player.is_gun_ready():
+		return
 	if not (stats.auto or just_pressed) or player.state().cooldown > 0.0 or not state.can_act(local_id()):
 		return
 	if weapon.mag <= 0 or player.state().action.get("kind") == &"reload":
@@ -500,7 +504,7 @@ func _send_snapshot() -> void:
 	var bodies := []
 	for id in players:
 		var player := players[id]
-		bodies.append([id, player.global_position, player.command.yaw, player.command.pitch, player.command.sequence])
+		bodies.append([id, player.global_position, player.command.yaw, player.command.pitch, player.command.sequence, player.is_running()])
 	var horde := PackedFloat32Array()
 	for id in zombies:
 		var zombie := zombies[id]
@@ -514,7 +518,7 @@ func _send_snapshot() -> void:
 func _receive_snapshot(bodies: Array, horde: PackedFloat32Array) -> void:
 	for body: Array in bodies:
 		if players.has(body[0]):
-			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4])
+			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4], body[5])
 	for i in range(0, horde.size(), 5):
 		var zombie: Zombie = zombies.get(int(horde[i]))
 		if zombie != null:

@@ -26,6 +26,7 @@ func _ready() -> void:
 	VolumeSlider.apply_saved()
 	ViewSettings.apply_saved()
 	Crosshair.apply_saved()
+	Controls.apply_saved()
 	var options := _dev_options()
 	_bot = _bot or options.has("bot")
 	if options.has("board"):

@@ -14,9 +14,13 @@ const CORRIDOR := 3
 ## The width of the bays along the sides of a great ward, and how deep they are.
 const BED_BAY := 3
 const BED_BAY_DEPTH := 2
+## Where ambulances park, in cells. The spaces are side by side, nose to the road, and
+## wide enough to walk round what is parked in one.
+const PARKING := 3
+const AMBULANCE := Vector2i(2, 4)
 ## What may stand in each kind of room, as [kind, length in cells].
 const PROPS := {
-	&"bay": [[&"ambulance", 2], [&"ambulance", 2], [&"barrier", 2], [&"bench", 2], [&"skip", 2], [&"cartons", 1]],
+	&"bay": [[&"barrier", 2], [&"gurney", 2], [&"cartons", 1]],
 	&"garden": [[&"bench", 2], [&"planter", 1], [&"planter", 1], [&"statue", 1]],
 	&"corridor": [[&"gurney", 2], [&"gurney", 2], [&"trolley", 1], [&"wheelchair", 1]],
 	&"open_ward": [[&"trolley", 1], [&"wheelchair", 1], [&"drip", 1], [&"locker", 1]],
@@ -28,7 +32,7 @@ const PROPS := {
 	&"pharmacy": [[&"shelves", 2], [&"shelves", 2], [&"cartons", 1], [&"fridge", 1]],
 }
 ## What the plans here place themselves, as [kind, cells across, cells deep].
-const FIXTURES := [[&"cave_in", 1, 1], [&"rubble", 1, 1]]
+const FIXTURES := [[&"cave_in", 1, 1], [&"rubble", 1, 1], [&"ambulance", 4, 2]]
 const THROUGH := [[&"corridor", &"open_ward"], [&"corridor", &"bay"], [&"corridor", &"garden"]]
 
 ## The two rooms with a hole between them, on the way round a cave-in.
@@ -45,6 +49,11 @@ func open_kinds() -> Array:
 
 func props_for(kind: StringName) -> Array:
 	return PROPS[kind]
+
+
+## The bay's lamp stands between two parking spaces instead of in the middle.
+func centrepiece(kind: StringName) -> StringName:
+	return &"" if kind == &"bay" else super(kind)
 
 
 func through() -> Array:
@@ -165,6 +174,8 @@ func _add_wing(rect: Rect2i, kind: StringName) -> void:
 
 func _furnish(room: int) -> void:
 	match _layout.kinds[room]:
+		&"bay":
+			_park(room)
 		&"open_ward":
 			_add_bed_bays(room)
 		&"ward":
@@ -172,6 +183,15 @@ func _furnish(room: int) -> void:
 		&"theatre", &"morgue", &"laboratory", &"pharmacy", &"reception":
 			if _rng.chance(0.6):
 				_add_nook(room)
+
+
+## An ambulance in the first parking space, and a lamp on the line beside it.
+func _park(room: int) -> void:
+	var rect := _layout.rooms[room]
+	var spare := (rect.size.x - 1) % PARKING
+	var corner := Vector2i(rect.position.x + 1 + spare / 2, rect.end.y - 1 - AMBULANCE.y)
+	_place_square(&"ambulance", Rect2i(corner, AMBULANCE))
+	_place_square(&"lamp", Rect2i(corner + Vector2i(AMBULANCE.x, 0), Vector2i.ONE))
 
 
 ## Bays along both long walls, with a bed in some, and a broken line of curtains
