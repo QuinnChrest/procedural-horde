@@ -72,6 +72,32 @@ func test_client_walks_at_once_and_agrees_with_the_host() -> void:
 	assert_lt(mine.global_position.distance_to(theirs.global_position), 0.1)
 
 
+## Both sides work out the height of a body for themselves, but zombies' is sent.
+func test_client_agrees_with_the_host_upstairs() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var flight := host.layout.stairs[0]
+	for i in host.layout.doors.size():
+		host.state.doors_open[i] = true
+		host.state.door_opened.emit(i)
+	var zombie := host.spawn_zombie(0)
+	await wait_seconds(0.3)
+	zombie.set_physics_process(false)
+	zombie.place(host.layout.stand_point(flight.landing))
+	host.state.players[1].hp = 1e9
+	host.players[client_id].teleport(host.layout.stand_point(flight.foot))
+	client.local_player().teleport(host.layout.stand_point(flight.foot))
+	await wait_seconds(Zombie.RISE_TIME + 0.5)
+	assert_almost_eq(client.zombies[zombie.zombie_id].global_position.y, MapLayout.STOREY, 0.05)
+	host._kill_zombie.rpc(zombie.zombie_id)
+	var walker := ClimbingBot.new()
+	walker.goal = host.layout.stand_point(flight.landing)
+	client.local_player().bot = walker
+	await wait_seconds(3.0)
+	assert_almost_eq(client.local_player().global_position.y, MapLayout.STOREY, 0.01)
+	assert_lt(client.local_player().global_position.distance_to(host.players[client_id].global_position), 0.2)
+
+
 func test_client_sees_zombies_move_and_can_kill_them() -> void:
 	host.state.tick(100.0)
 	host._to_spawn = 0
@@ -185,3 +211,11 @@ func test_leaving_client_is_removed_from_the_run() -> void:
 class WalkingBot extends Bot:
 	func think(player: Player, _game: GameMatch) -> void:
 		player.command.move = Vector2(0, -1)
+
+
+class ClimbingBot extends Bot:
+	var goal := Vector3.ZERO
+
+	func think(player: Player, game: GameMatch) -> void:
+		player.command.move = Vector2.ZERO
+		_walk(player, game, goal)

@@ -90,12 +90,108 @@ func _fence_post(_at: Vector3) -> void:
 
 
 ## One cell of a low rail inside a room, or of a hedge.
-func _rail(_edge: Vector3i, _at: Vector3, _top: float) -> void:
-	pass
+func _rail(edge: Vector3i, at: Vector3, top: float) -> void:
+	var along := _along(edge, 0.0, 0.0)
+	Shapes.box(_map, _along(edge, 0.08, 0.1), at + Vector3.UP * (top - 0.2), _banister())
+	for n in 6:
+		Shapes.box(_map, Vector3(0.05, top - 0.2, 0.05), at + along * ((n + 0.5) / 6 - 0.5) + Vector3.UP * (top - 0.2) / 2, _banister())
 
 
 func _hedge(_edge: Vector3i, _at: Vector3, _top: float) -> void:
 	pass
+
+
+## The height and size of a floor, laid on the ground or between two storeys.
+func _lay_floor(rect: Rect2i, look: Material) -> void:
+	var is_upper := MapLayout.is_upstairs(rect.position)
+	var thick := 0.12 if is_upper else 0.04
+	for piece: Rect2i in _layout.without_stairs(rect) if is_upper else [rect]:
+		Shapes.box(_map, Vector3(piece.size.x * CELL, thick, piece.size.y * CELL), MapLayout.rect_center(piece) + Vector3.DOWN * thick / 2, look)
+
+
+## The parts of a rectangle that have a ceiling: all but the holes over stairs.
+func _covered(rect: Rect2i) -> Array[Rect2i]:
+	return [rect] as Array[Rect2i] if MapLayout.is_upstairs(rect.position) else _layout.without_stairs(rect)
+
+
+## A ceiling, with its middle this high above the floor.
+func _lay_ceiling(rect: Rect2i, height: float, thick: float, look: Material) -> void:
+	for piece in _covered(rect):
+		Shapes.box(_map.ceiling, Vector3(piece.size.x * CELL, thick, piece.size.y * CELL), MapLayout.rect_center(piece) + Vector3.UP * height, look)
+
+
+## The ground under the upper floor.
+func _upper_rect() -> Rect2i:
+	var all := Rect2i()
+	for room in _layout.rooms:
+		if MapLayout.is_upstairs(room.position):
+			var under := Rect2i(room.position - MapLayout.UP, room.size)
+			all = under if not all.has_area() else all.merge(under)
+	return all
+
+
+## How high the walls under a roof reach.
+func _roof_height(rect: Rect2i) -> float:
+	return HEIGHT + (MapLayout.STOREY if rect == _upper_rect() else 0.0)
+
+
+## The space for a roof, in metres. Beside an upper floor it stops short, so that its
+## eaves do not come through the wall up there.
+func _roof_space(rect: Rect2i) -> Rect2:
+	var space := Rect2(Vector2(rect.position) * CELL, Vector2(rect.size) * CELL)
+	var upper := _upper_rect()
+	if not upper.has_area() or upper.intersects(rect):
+		return space
+	for side in 4:
+		if upper.intersects(rect.grow_side(side, 1)):
+			space = space.grow_side(side, -0.15)
+	return space
+
+
+## A flight of stairs between its walls. Local +Z runs up it, from the middle of it on the ground.
+func flight(node: Node3D, kind: StringName) -> void:
+	const STEPS := 16
+	var run := MapLayout.FLIGHT * CELL
+	var width := CELL - MapBuilder.THICK
+	var rise := MapLayout.STOREY / STEPS
+	for n in STEPS:
+		Shapes.box(node, Vector3(width, rise * 1.5, run / STEPS), Vector3(0, rise * (n - 0.25), run * ((n + 0.5) / STEPS - 0.5)), _floor(kind))
+		Shapes.box(node, Vector3(width, 0.035, 0.05), Vector3(0, rise * (n + 0.5) - 0.01, run * (float(n) / STEPS - 0.5) + 0.015), _banister())
+	for side: float in [-1.0, 1.0]:
+		var rail := Shapes.box(node, Vector3(0.05, 0.07, Vector2(run, MapLayout.STOREY).length() - 0.5), Vector3(side * (width / 2 - 0.05), MapLayout.STOREY / 2 + 0.95, 0), _banister())
+		rail.rotation.x = -Vector2(run, MapLayout.STOREY).angle()
+
+
+func _floor(_kind: StringName) -> Material:
+	return null
+
+
+## The colour of handrails and the edges of steps.
+func _banister() -> Color:
+	return TIMBER
+
+
+## Panes seen from outside, for themes that do not draw their own.
+func _has_outer_panes() -> bool:
+	return true
+
+
+## A dark window that nothing can come through, in some of the outer walls upstairs.
+func _pane(edge: Vector3i, at: Vector3, across: Vector3) -> void:
+	var cells := MapLayout.edge_cells(edge)
+	var outer := 0 if _layout.room_at(cells[0]) == MapLayout.OUTSIDE else 1
+	if _layout.room_at(cells[outer]) != MapLayout.OUTSIDE or _layout.room_at(cells[1 - outer]) == MapLayout.OUTSIDE:
+		return
+	var is_taken := _layout.stations.any(func(station: Dictionary) -> bool:
+		return station.cell == cells[1 - outer] and station.cell + station.wall_dir == cells[outer])
+	if is_taken or _hash(edge.x * 3 + edge.z, edge.y) < 0.5 or _layout.building_at(MapLayout.flat(cells[outer])) != MapLayout.OUTSIDE:
+		return
+	var along := Vector3(across.z, 0, across.x)
+	for i: int in [0, 1] if _has_outer_panes() else [1 - outer]:
+		var face := at + across * (i * 2 - 1) * MapBuilder.THICK / 2 + Vector3.UP * 1.6
+		Shapes.box(_map, along * 1.02 + Vector3.UP * 1.12 + across * 0.05, face, _trim())
+		for half: float in [-0.23, 0.23]:
+			Shapes.box(_map, along * 0.4 + Vector3.UP * 0.96 + across * 0.07, face + along * half, Color(0.07, 0.1, 0.15))
 
 
 ## Props that are round, so that nobody bumps into corners that are not there.
@@ -112,7 +208,7 @@ func _trim() -> Color:
 
 ## What is underfoot at a point.
 func footing_at(at: Vector3) -> StringName:
-	var room := _layout.room_at(MapLayout.world_to_cell(at))
+	var room := _layout.room_at(_layout.cell_at(at))
 	return footing(&"" if room == MapLayout.OUTSIDE else _layout.kinds[room])
 
 
@@ -237,6 +333,11 @@ func wall(edge: Vector3i, bottom: float, top: float) -> void:
 	if _layout.is_fence(edge):
 		_fence(edge, at, top)
 		return
+	# Upstairs they start at the ceiling below, or there would be a gap between storeys.
+	if MapLayout.is_upstairs(Vector2i(edge.x, edge.y)) and bottom == 0.0:
+		bottom = HEIGHT - MapLayout.STOREY
+		if _layout.edges[edge] == MapLayout.Edge.WALL:
+			_pane(edge, at, across)
 	# Two thin layers, because each side of a wall faces a different room.
 	var cells := MapLayout.edge_cells(edge)
 	for i in 2:
@@ -271,7 +372,11 @@ func door(node: Node3D, width: float, height: float) -> void:
 ## Trims the corners and openings of buildings, and stands posts along fences.
 func post(at: Vector3, edges: Array) -> void:
 	var walls := edges.filter(func(edge: Vector3i) -> bool: return not _layout.is_fence(edge) and not _layout.is_inner_barrier(edge))
+	var foot := HEIGHT - MapLayout.STOREY if at.y > 0.0 else 0.0
 	if walls.is_empty():
+		if at.y > 0.0:
+			Shapes.box(_map, Vector3(0.12, 1.25 - foot, 0.12), at + Vector3.UP * (1.25 + foot) / 2, _banister())
+			return
 		if not edges.all(func(edge: Vector3i) -> bool: return _layout.edges[edge] == MapLayout.Edge.HEDGE):
 			_fence_post(at)
 		return
@@ -279,7 +384,7 @@ func post(at: Vector3, edges: Array) -> void:
 		var straight := walls.filter(func(edge: Vector3i) -> bool: return edge.z == axis and _layout.edges[edge] == MapLayout.Edge.WALL)
 		if straight.size() == 2:
 			return
-	Shapes.box(_map, Vector3(0.26, HEIGHT, 0.26), at + Vector3.UP * HEIGHT / 2, _trim())
+	Shapes.box(_map, Vector3(0.26, HEIGHT - foot, 0.26), at + Vector3.UP * (HEIGHT + foot) / 2, _trim())
 
 
 ## Four upright legs at the corners of a box standing on the floor.

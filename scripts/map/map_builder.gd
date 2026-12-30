@@ -18,6 +18,8 @@ const STATION_COLOR := {
 	&"tough": Color(0.6, 0.12, 0.1), &"quick": Color(0.1, 0.45, 0.25), &"swift": Color(0.75, 0.5, 0.1),
 }
 var ceiling := Node3D.new()
+## The walls that stairs climb over at the top, by edge.
+var _heads: Dictionary[Vector3i, bool] = {}
 var _state: GameState
 var _layout: MapLayout
 var _look: MapLook
@@ -43,6 +45,7 @@ func setup(state: GameState) -> void:
 	var extent := Vector2(_layout.size) * MapLayout.CELL
 	Shapes.body(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.1, extent.y / 2), Layers.WORLD)
 	_look.build()
+	_build_floors()
 	_build_edges()
 	for prop in _layout.props:
 		_build_prop(prop)
@@ -68,6 +71,28 @@ func soil() -> Material:
 	return _look.soil() if _look != null else Shapes.material(Color(0.25, 0.18, 0.12))
 
 
+## What bullets and eyes cannot pass between storeys. Bodies ask floor_at instead.
+func _build_floors() -> void:
+	for room in _layout.rooms:
+		if not MapLayout.is_upstairs(room.position):
+			continue
+		for piece in _layout.without_stairs(room):
+			Shapes.body(self, Vector3(piece.size.x * MapLayout.CELL, THICK, piece.size.y * MapLayout.CELL),
+					MapLayout.rect_center(piece) + Vector3.DOWN * THICK / 2, Layers.FLOORS)
+	for flight in _layout.stairs:
+		_heads[MapLayout.edge_between(flight.cells[-1], MapLayout.flat(flight.landing))] = true
+		# Local +Z runs up the stairs, from the middle of them on the ground.
+		var node := Node3D.new()
+		node.position = (MapLayout.cell_center(flight.cells[0]) + MapLayout.cell_center(flight.cells[-1])) / 2
+		node.rotation.y = atan2(flight.dir.x, flight.dir.y)
+		add_child(node)
+		var run := MapLayout.FLIGHT * MapLayout.CELL
+		var slope := Vector2(run, MapLayout.STOREY)
+		var ramp := Shapes.body(node, Vector3(MapLayout.CELL, 0.1, slope.length()), Vector3.UP * (MapLayout.STOREY / 2 - 0.05), Layers.FLOORS)
+		ramp.rotation.x = -slope.angle()
+		_look.flight(node, _layout.kinds[flight.rooms[1]])
+
+
 func _build_edges() -> void:
 	var corners: Dictionary[Vector2i, Array] = {}
 	for edge in _layout.edges:
@@ -88,7 +113,7 @@ func _build_edges() -> void:
 		if _is_mid_opening(corners[corner]):
 			continue
 		var height: float = corners[corner].map(_height_of).max()
-		var at := Vector3(corner.x, 0, corner.y) * MapLayout.CELL
+		var at := MapLayout.grid_point(Vector2(corner))
 		Shapes.body(self, Vector3(THICK, height, THICK), at + Vector3.UP * height / 2, Layers.WORLD)
 		_look.post(at, corners[corner])
 
@@ -109,8 +134,10 @@ func _is_mid_opening(edges: Array) -> bool:
 
 func _build_wall(edge: Vector3i, bottom: float, top: float) -> void:
 	var length := MapLayout.CELL - THICK
-	var size := Vector3(THICK, top - bottom, length) if edge.z == 0 else Vector3(length, top - bottom, THICK)
-	Shapes.body(self, size, MapLayout.edge_center(edge) + Vector3.UP * (top + bottom) / 2, Layers.WORLD)
+	# Low enough for someone at the top of the stairs to walk over.
+	var stop := top - 0.6 if _heads.has(edge) else top
+	var size := Vector3(THICK, stop - bottom, length) if edge.z == 0 else Vector3(length, stop - bottom, THICK)
+	Shapes.body(self, size, MapLayout.edge_center(edge) + Vector3.UP * (stop + bottom) / 2, Layers.WORLD)
 	_look.wall(edge, bottom, top)
 
 

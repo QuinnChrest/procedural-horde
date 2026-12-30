@@ -11,7 +11,7 @@ Built with Godot 4.8.
 - **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, one of each walk and one short of an arm, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`. Add `-- sheets`, `hands`, `map` or names of guns, such as `goose`, for only those.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game` or `range` for only those.
-- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans.
+- **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans. The window stays out of sight.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
 
@@ -81,10 +81,25 @@ To add a theme:
 1. Write a plan that extends `MapPlan`, like `hospital_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
 2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, props, scenery, and what each floor sounds like (`footing`). Only props may block the way, and must fit their cells.
 3. Add its name to `MapGenerator.THEMES`, and a case where the plan and the look are made (`map_generator.gd`, `map_builder.gd`).
-4. Add its buildings, open area and look to the checks in `test_map.gd`.
-5. Raise `MapGenerator.VERSION` and update `GOLDEN`.
+4. Say where its upper floor goes, in `storey()` in the plan.
+5. Add its buildings, open area and look to the checks in `test_map.gd`.
+6. Raise `MapGenerator.VERSION` and update `GOLDEN`.
 
 Keep floor area, windows and door prices close to the other themes, since the difficulty was judged on farms.
+
+## Upper floors
+
+Every map has one: over the farmhouse, along the back of the hospital's main block, or over the station's science hut.
+It is always two rooms with a free opening between them, and each has its own flight of stairs behind a door to buy, so
+there are two ways out. Zombies only break in on the ground, and climb the stairs like anyone else.
+
+- A cell upstairs is the cell below it plus `MapLayout.UP`, on the same grid. Rooms, edges, doors, goods and pathfinding
+  therefore need no special cases. Only `cell_at`, `floor_at` and the other functions between cells and points know about height.
+- A flight is `FLIGHT` cells between walls. They belong to the room above, as does the hole over them.
+- Nothing falls or steps up. Bodies are put at `MapLayout.floor_at` every tick, on the host and on other peers alike.
+  Floors and stairs stop bullets, sight and the use key (`Layers.FLOORS`), but not bodies.
+- A plan says where the floor goes in `storey()`. `MapGenerator` adds the rooms and finds places for the stairs.
+- Anything that compares places by `x` and `z` alone must check the height too, or it will reach through the floor.
 
 ## Multiplayer rules
 

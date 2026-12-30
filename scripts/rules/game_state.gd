@@ -536,7 +536,7 @@ func _in_reach(id: int, kind: StringName, target: int) -> bool:
 	var here := players[id].position
 	if Vector2(here.x - point.x, here.z - point.z).length() > REACH:
 		return false
-	var room := layout.room_at(MapLayout.world_to_cell(here))
+	var room := layout.room_at(layout.cell_at(here))
 	match kind:
 		&"window":
 			return room == layout.windows[target].room
@@ -544,6 +544,9 @@ func _in_reach(id: int, kind: StringName, target: int) -> bool:
 			return room == layout.stations[target].room
 		&"door":
 			return layout.doors[target].rooms.has(room)
+		&"player":
+			# Not through the floor.
+			return absf(here.y - point.y) < MapLayout.STOREY / 2
 	return true
 
 

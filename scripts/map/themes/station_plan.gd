@@ -60,6 +60,12 @@ func centrepiece(kind: StringName) -> StringName:
 	return &"" if kind in [&"pad", &"depot"] else super(kind)
 
 
+## Over the whole science hut.
+func storey() -> Dictionary:
+	var hut := _find_building(&"science")
+	return {building = hut, rect = _layout.buildings[hut].rect, kinds = [&"bunks", &"radio"]}
+
+
 ## Drawn with the pad at the bottom, then turned.
 func draw() -> void:
 	_layout.title = "%s %s" % [_rng.pick(FIRST), _rng.pick(LAST)]

@@ -25,6 +25,7 @@ enabled=PackedStringArray("res://addons/gut/plugin.cfg")
 3d_physics/layer_4="window_boards"
 3d_physics/layer_5="window_frame"
 3d_physics/layer_6="interact"
+3d_physics/layer_7="floors"
 
 [leaderboard]
 

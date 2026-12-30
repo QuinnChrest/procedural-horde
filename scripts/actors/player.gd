@@ -168,8 +168,8 @@ func _simulate(delta: float) -> void:
 	velocity = velocity.move_toward(wish, 45 * delta)
 	velocity.y = 0.0
 	move_and_slide()
-	# Maps are flat, and bumping into a horde must not lift anyone off the floor.
-	global_position.y = 0.0
+	# The floor decides, so that bumping into a horde never lifts anyone off it.
+	global_position.y = _match.layout.floor_at(global_position)
 
 
 func _follow_host(delta: float) -> void:
@@ -286,7 +286,7 @@ func _find_use_target() -> Array:
 			return [&"player", id]
 	var from := eye_position()
 	var query := PhysicsRayQueryParameters3D.create(
-			from, from - command.aim_basis().z * USE_RANGE, Layers.WORLD | Layers.INTERACT)
+			from, from - command.aim_basis().z * USE_RANGE, Layers.WORLD | Layers.FLOORS | Layers.INTERACT)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	return hit.collider.get_meta(&"use", []) if not hit.is_empty() else []
 
