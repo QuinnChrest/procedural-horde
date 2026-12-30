@@ -24,6 +24,8 @@ Run from Git Bash. Godot was installed with winget and is not on PATH:
 - Look at the characters: run `tools/figure_shots.tscn` for screenshots
 - After adding a `class_name` or a sound: `"$godot" --headless --path . --import`
 - Try a gun on zombies: `"$godot" --path . -- --seed=3 --gun=goodbye`
+- Build for Windows and Mac: `bash tools/build.sh`. Raise `config/version` in `project.godot` for each release; only the same version can play together
+- Co-op between two built copies: `GAME=build/windows/ProceduralHorde.exe bash tools/test_coop.sh`
 - Start without the menu: options are listed above `_dev_options` in `scripts/game/main.gd`
 
 Run both test scripts before committing a change to the game. Look at `tools/screenshots.tscn` output after

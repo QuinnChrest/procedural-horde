@@ -188,19 +188,34 @@ func leave(message: String = "") -> void:
 func _on_connected() -> void:
 	if not _bot:
 		Settings.write("player", "address", menu.address())
-	_receive_hello.rpc_id(1, menu.player_name(), MapGenerator.VERSION)
+	_receive_hello.rpc_id(1, menu.player_name(), MapGenerator.VERSION, version())
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _receive_hello(player_name: String, version: int) -> void:
+func _receive_hello(player_name: String, maps: int, build: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if version != MapGenerator.VERSION or game != null:
-		_refuse.rpc_id(id, "That game has already started." if game != null else "You and the host have different versions of the game.")
+	var reason := refusal(maps, build)
+	if reason != "":
+		_refuse.rpc_id(id, reason)
 		return
 	_names[id] = player_name.strip_edges().left(Menu.MAX_NAME)
 	_update_lobby()
+
+
+## Why someone may not join, or nothing if they may.
+func refusal(maps: int, build: String) -> String:
+	if build != version():
+		return "The host has version %s of the game, and you have %s." % [version(), build.left(20)]
+	if maps != MapGenerator.VERSION:
+		return "You and the host have different versions of the game."
+	return "That game has already started." if game != null else ""
+
+
+## Raise it in project.godot for every release.
+static func version() -> String:
+	return ProjectSettings.get_setting("application/config/version")
 
 
 @rpc("authority", "call_remote", "reliable")

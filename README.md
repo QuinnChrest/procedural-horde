@@ -4,7 +4,9 @@ First-person, round-based zombie survival on a map that changes every day. Every
 on the same day, alone or with up to three friends. Any other map can be played just for fun, by seed. Two leaderboards: highest round and highest score, shared online through a small server.
 Built with Godot 4.8.
 
-- **Play:** open the folder in Godot and press F5.
+- **Download:** builds for Windows and Mac are on the [releases page](https://github.com/QuinnChrest/procedural-horde/releases).
+- **Play from the source:** open the folder in Godot and press F5.
+- **Build:** `bash tools/build.sh` makes both zips in `build/`. It needs Godot's export templates, from Editor > Manage Export Templates.
 - **Test:** `bash tools/run_tests.sh` runs every test file in parallel. Needs Node for the leaderboard server.
 - **Test co-op:** `bash tools/test_coop.sh` runs two real copies playing together, both controlled by bots, with a leaderboard server.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
@@ -17,6 +19,14 @@ Built with Godot 4.8.
 - **Screenshots of the rooms:** `godot --audio-driver Dummy --path . res://tools/room_shots.tscn -- kitchen barn` shows each kind of room on six maps, without the gun or HUD. Name a theme or plot instead for every room of one map and views from outside, and add a number to skip that many maps.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
+
+## Playing with friends
+
+One person hosts, and up to three join by typing an address from the host's lobby. Everyone needs the same version.
+
+- **On one network:** use the address marked "On your network".
+- **Over the internet:** everyone joins the same VPN, such as Tailscale, and uses the address marked "Through a VPN". Or the host
+  forwards UDP port 24817 on their router and gives friends their public address.
 
 ## Layout
 
