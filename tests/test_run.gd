@@ -59,6 +59,61 @@ func test_shot_damages_and_pays_then_kills() -> void:
 	assert_eq(game.state.players[1].headshots, 1)
 
 
+## Zombies in a line in front of the player, with a gun aimed at all their heads.
+func _line_up(gun: StringName, count: int, hp: float) -> Array[Zombie]:
+	_begin(3)
+	await wait_physics_frames(2)
+	game.state.tick(100.0)
+	game._to_spawn = 0
+	var player := game.local_player()
+	player.bot = StillBot.new()
+	player.state().weapons = [Shop.new_weapon(gun)]
+	var result: Array[Zombie] = []
+	for i in count:
+		var zombie := game.spawn_zombie(0)
+		zombie.speed = 0.0
+		zombie.hp = hp
+		zombie.place(player.global_position + Vector3(0, 0, -1.6 - 0.7 * i))
+		result.append(zombie)
+	player.command.look_along(result[-1].global_position + Vector3.UP * 1.47 - player.eye_position())
+	await wait_physics_frames(3)
+	return result
+
+
+func test_high_calibers_go_through_zombies_and_lose_force() -> void:
+	for gun: StringName in [&"pistol", &"soldier", &"winter", &"goodbye"]:
+		var line := await _line_up(gun, 6, 1e6)
+		game.pull_trigger(true)
+		var force: float = Shop.WEAPONS[gun].damage * GameMatch.HEADSHOT_MULTIPLIER
+		for i in line.size():
+			var expected := force * pow(GameMatch.PIERCED, i) if i < Shop.pierce(gun) else 0.0
+			assert_almost_eq(1e6 - line[i].hp, expected, 0.1, "%s, zombie %d" % [gun, i])
+
+
+func test_bullets_that_go_through_zombies_still_stop_at_walls() -> void:
+	var line := await _line_up(&"goodbye", 3, 1e6)
+	var wall := Shapes.body(game, Vector3(2, 3, 0.1), (line[0].global_position + line[1].global_position) / 2 + Vector3.UP * 1.5, Layers.WORLD)
+	await wait_physics_frames(3)
+	game.pull_trigger(true)
+	assert_lt(line[0].hp, 1e6)
+	assert_eq(line[1].hp, 1e6)
+	wall.free()
+
+
+func test_only_a_killing_headshot_opens_the_head() -> void:
+	for case: Array in [["head", 1.47, 50.0, true], ["body", 1.0, 20.0, false], ["melee", 1.47, 50.0, false]]:
+		var zombie: Zombie = (await _line_up(&"pistol", 1, case[2]))[0]
+		var player := game.local_player()
+		player.command.look_along(zombie.global_position + Vector3.UP * case[1] - player.eye_position())
+		var body := zombie._body
+		if case[0] == "melee":
+			game.swing()
+		else:
+			game.pull_trigger(true)
+		assert_eq(game.zombies.size(), 0, case[0])
+		assert_eq(body.is_split, case[3], case[0])
+
+
 func test_the_gun_goes_down_to_run_and_a_click_waits_for_it() -> void:
 	_begin(3)
 	var player := game.local_player()
@@ -89,6 +144,66 @@ func test_the_gun_goes_down_to_run_and_a_click_waits_for_it() -> void:
 	assert_eq(player.state().weapon().mag, mag - 1, "the click was kept")
 	player.hold_trigger(false, false)
 	assert_eq(player.state().weapon().mag, mag - 1, "once")
+
+
+func test_crouching_is_lower_and_slower_and_never_runs() -> void:
+	_begin(3)
+	var player := game.local_player()
+	var start := player.global_position
+	assert_almost_eq(player.eye_position().y - start.y, Player.EYE, 0.01)
+	_key(KEY_CTRL, true)
+	_key(KEY_CTRL, false)
+	await wait_physics_frames(30)
+	assert_true(player.is_crouching())
+	assert_almost_eq(player.eye_position().y - start.y, Player.CROUCHED_EYE, 0.01)
+	player._place_camera(1.0)
+	assert_almost_eq(player.camera.global_position.y - start.y, Player.CROUCHED_EYE, 0.05)
+	_key(KEY_W, true)
+	_key(KEY_SHIFT, true)
+	await wait_physics_frames(60)
+	assert_false(player.is_running())
+	var gone := player.global_position.distance_to(start)
+	assert_between(gone, 1.2, Player.CROUCHED * 1.1)
+	game.pull_trigger(true)
+	assert_eq(player.state().weapon().mag, Shop.new_weapon(player.state().weapon().id).mag - 1, "can shoot")
+	_key(KEY_CTRL, true)
+	_key(KEY_CTRL, false)
+	await wait_physics_frames(3)
+	assert_true(player.is_running(), "runs on once up")
+	_key(KEY_W, false)
+	_key(KEY_SHIFT, false)
+	await wait_physics_frames(30)
+	assert_almost_eq(player.eye_position().y - player.global_position.y, Player.EYE, 0.01)
+	_key(KEY_C, true)
+	_key(KEY_C, false)
+	await wait_physics_frames(3)
+	assert_true(player.is_crouching())
+	player.state().life = PlayerState.Life.DOWNED
+	await wait_physics_frames(3)
+	player.state().life = PlayerState.Life.UP
+	await wait_physics_frames(3)
+	assert_false(player.is_crouching(), "revived standing")
+
+
+## A reload that is broken off by a blow must not leave the gun out of place.
+func test_the_gun_comes_back_to_rest_after_a_blow() -> void:
+	_begin(3)
+	var player := game.local_player()
+	player.bot = StillBot.new()
+	await wait_physics_frames(60)
+	var rest := player._gun.transform
+	game.pull_trigger(true)
+	game.request(&"reload")
+	await wait_physics_frames(40)
+	assert_gt(player._gun.loading(), 0.5, "reloading")
+	game.swing()
+	assert_true(player.state().action.is_empty(), "the blow breaks it off")
+	await wait_physics_frames(6)
+	assert_gt(player._gun.striking, 0.0)
+	await wait_physics_frames(90)
+	assert_lt(player._gun.striking, 0.0)
+	assert_lt(player._gun.position.distance_to(rest.origin), 0.01)
+	assert_almost_eq(player._gun.basis.z, rest.basis.z, Vector3.ONE * 0.02)
 
 
 ## Sway is for show: shots must still land where the crosshair points.

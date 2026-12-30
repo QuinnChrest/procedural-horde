@@ -28,6 +28,8 @@ const MELEE_RANGE := 2.1
 ## Metres that a window on another floor than the player counts as further away.
 const OTHER_FLOOR := 8.0
 const HEADSHOT_MULTIPLIER := 2.0
+## Share of its damage a bullet keeps for each zombie it has gone through.
+const PIERCED := 0.75
 ## How far a peer's view of a zombie may trail the host's when judging a shot.
 const HIT_TOLERANCE := 1.6
 
@@ -376,7 +378,7 @@ func _damage_zombie(id: int, zombie: Zombie, amount: float, headshot: bool, mele
 	state.score_hit(id, killed, headshot, melee)
 	_show_hit.rpc_id(id, killed, headshot)
 	if killed:
-		_kill_zombie.rpc(zombie.zombie_id)
+		_kill_zombie.rpc(zombie.zombie_id, headshot)
 		state.zombie_died()
 
 
@@ -403,7 +405,7 @@ func pull_trigger(just_pressed: bool) -> void:
 	for i in stats.pellets:
 		var tilt := Vector2(randfn(0.0, stats.spread), randfn(0.0, stats.spread))
 		var direction := player.command.aim_basis() * Vector3(tilt.x, tilt.y, -1).normalized()
-		ends.append(_trace(player, direction, RANGE, hits))
+		ends.append(_trace(player, direction, RANGE, hits, Shop.pierce(weapon.id)))
 	if not is_host():
 		# Predict the cost now; the host's own count arrives shortly after.
 		state.try_fire(local_id())
@@ -417,24 +419,32 @@ func swing() -> void:
 		return
 	var hits := []
 	_trace(player, -player.command.aim_basis().z, MELEE_RANGE, hits)
-	player.jab_gun()
+	player.strike()
 	swung.emit()
 	if not is_host():
 		state.try_melee(local_id())
 	_receive_swing.rpc_id(1, player.command.yaw, player.command.pitch, hits)
 
 
-## Appends [zombie id, headshot] to hits, and returns where the ray stopped.
-func _trace(player: Player, direction: Vector3, reach: float, hits: Array) -> Vector3:
+## Appends [zombie id, headshot] to hits, nearest first, and returns where the ray stopped.
+## It goes through all but the last of as many zombies as pierce says.
+func _trace(player: Player, direction: Vector3, reach: float, hits: Array, pierce := 1) -> Vector3:
 	var from := player.eye_position()
 	var query := PhysicsRayQueryParameters3D.create(from, from + direction * reach, Layers.WORLD | Layers.FLOORS | Layers.ZOMBIES)
-	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return query.to
-	if hit.collider is Zombie:
+	var passed: Array[RID] = []
+	while true:
+		var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			break
+		if not hit.collider is Zombie:
+			return hit.position
 		var zombie: Zombie = hit.collider
 		hits.append([zombie.zombie_id, zombie.is_head(hit.position)])
-	return hit.position
+		passed.append(hit.rid)
+		if passed.size() >= pierce:
+			return hit.position
+		query.exclude = passed
+	return query.to
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -442,14 +452,23 @@ func _receive_shot(yaw: float, pitch: float, hits: Array) -> void:
 	var id := _sender()
 	if not is_host() or not state.can_act(id):
 		return
-	var stats: Dictionary = Shop.WEAPONS[state.players[id].weapon().id]
+	var gun: StringName = state.players[id].weapon().id
+	var stats: Dictionary = Shop.WEAPONS[gun]
 	if not state.try_fire(id):
 		return
-	for hit: Variant in hits.slice(0, stats.pellets):
+	var pierce := Shop.pierce(gun)
+	var damage: float = stats.damage
+	var struck: Array[Zombie] = []
+	for hit: Variant in hits.slice(0, stats.pellets * pierce):
 		var zombie := _fair_target(id, yaw, pitch, hit, RANGE)
-		if zombie != null:
-			var headshot: bool = hit[1]
-			_damage_zombie(id, zombie, stats.damage * (HEADSHOT_MULTIPLIER if headshot else 1.0), headshot, false)
+		# Pellets may share a target, but one bullet cannot go through the same one twice.
+		if zombie == null or (pierce > 1 and zombie in struck):
+			continue
+		struck.append(zombie)
+		var headshot: bool = hit[1]
+		_damage_zombie(id, zombie, damage * (HEADSHOT_MULTIPLIER if headshot else 1.0), headshot, false)
+		if pierce > 1:
+			damage *= PIERCED
 	for peer in _ready_peers:
 		if peer != id:
 			_show_remote_shot.rpc_id(peer, id)
@@ -464,6 +483,9 @@ func _receive_swing(yaw: float, pitch: float, hits: Array) -> void:
 		var zombie := _fair_target(id, yaw, pitch, hit, MELEE_RANGE + 1.0)
 		if zombie != null:
 			_damage_zombie(id, zombie, state.melee_damage(), false, true)
+	for peer in _ready_peers:
+		if peer != id:
+			_show_remote_swing.rpc_id(peer, id)
 
 
 ## The zombie a peer claims to have hit, or null if the claim is not believable.
@@ -489,7 +511,7 @@ func _fair_target(id: int, yaw: float, pitch: float, hit: Variant, reach: float)
 func send_command(command: PlayerCommand) -> void:
 	# The host's own player already shares this command object.
 	if not is_host():
-		_receive_command.rpc_id(1, command.sequence, command.move, command.yaw, command.pitch, command.sprint)
+		_receive_command.rpc_id(1, command.sequence, command.move, command.yaw, command.pitch, command.sprint, command.crouch)
 
 
 ## kind: reload, slot, repair, revive, cancel, door or station.
@@ -514,11 +536,11 @@ func _receive_ready(fingerprint: String) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func _receive_command(sequence: int, move: Vector2, yaw: float, pitch: float, sprint: bool) -> void:
+func _receive_command(sequence: int, move: Vector2, yaw: float, pitch: float, sprint: bool, crouch: bool) -> void:
 	if is_host() and players.has(_sender()):
 		var command := players[_sender()].command
 		command.sequence = sequence
-		command.set_from(move, yaw, pitch, sprint)
+		command.set_from(move, yaw, pitch, sprint, crouch)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -549,7 +571,7 @@ func _send_snapshot() -> void:
 	var bodies := []
 	for id in players:
 		var player := players[id]
-		bodies.append([id, player.global_position, player.command.yaw, player.command.pitch, player.command.sequence, player.is_running()])
+		bodies.append([id, player.global_position, player.command.yaw, player.command.pitch, player.command.sequence, player.is_running(), player.is_crouching()])
 	var horde := PackedFloat32Array()
 	for id in zombies:
 		var zombie := zombies[id]
@@ -563,7 +585,7 @@ func _send_snapshot() -> void:
 func _receive_snapshot(bodies: Array, horde: PackedFloat32Array) -> void:
 	for body: Array in bodies:
 		if players.has(body[0]):
-			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4], body[5])
+			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4], body[5], body[6])
 	for i in range(0, horde.size(), 6):
 		var zombie: Zombie = zombies.get(int(horde[i]))
 		if zombie != null:
@@ -596,7 +618,7 @@ func _rise_zombie(id: int, at: Vector3) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _kill_zombie(id: int) -> void:
+func _kill_zombie(id: int, headshot := false) -> void:
 	var zombie: Zombie = zombies.get(id)
 	if zombie == null:
 		return
@@ -612,6 +634,8 @@ func _kill_zombie(id: int) -> void:
 	add_child(body)
 	body.global_transform = from
 	body.reset_physics_interpolation()
+	if headshot:
+		body.split_head()
 	var tween := body.create_tween()
 	if is_buried:
 		# Slumps back into its hole.
@@ -682,6 +706,12 @@ func _show_hit(killed: bool, headshot: bool) -> void:
 @rpc("authority", "call_local", "unreliable")
 func _show_remote_shot(id: int) -> void:
 	_show_shot(id, PackedVector3Array())
+
+
+@rpc("authority", "call_local", "unreliable")
+func _show_remote_swing(id: int) -> void:
+	if players.has(id):
+		players[id].strike()
 
 
 func _show_shot(id: int, ends: PackedVector3Array) -> void:

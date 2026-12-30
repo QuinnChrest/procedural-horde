@@ -58,14 +58,25 @@ func _add(mesh: ArrayMesh) -> MeshInstance3D:
 
 
 ## Puts both hands on the gun, given where it is in this node's space. The left hand
-## leaves its place to fetch ammunition while the gun reloads.
+## leaves its place to fetch ammunition while the gun reloads. The gun must have been
+## put in its place, since that is where it measures the way to the belt from.
 func hold(gun: GunModel, at: Transform3D, shoulders: Array[Vector3], elbows: Array[Vector3]) -> void:
-	var fetching := gun.fetching()
-	_close(RIGHT, gun.handling.grip)
-	_close(LEFT, gun.handling.fetch if fetching > 0.5 else gun.handling.support)
-	var places: Array[Transform3D] = [at * gun.hand_place(&"support"), at * gun.hand_place(&"grip")]
-	if fetching > 0.0:
-		places[LEFT] = _between(places[LEFT], gun.handling.support, at * gun.hand_place(&"fetch"), gun.handling.fetch, fetching)
+	var places: Array[Transform3D] = []
+	for side in 2:
+		# From one place to the next, taking the shape of whichever is nearer.
+		var grasps := gun.grasps(side)
+		var shape: Dictionary = gun.hand_grip(grasps[0][0])
+		for grasp: Array in grasps:
+			if grasp[1] > 0.5:
+				shape = gun.hand_grip(grasp[0])
+		_close(side, shape)
+		var place := at * gun.hand_place(grasps[0][0])
+		var grip := gun.hand_grip(grasps[0][0])
+		for i in range(1, grasps.size()):
+			var next: StringName = grasps[i][0]
+			place = _between(side, place, grip, at * gun.hand_place(next), gun.hand_grip(next), grasps[i][1])
+			grip = _grips[side]
+		places.append(place)
 	for side in 2:
 		hands[side].transform = places[side]
 		var joint := Outfits.wrist(side, _grips[side])
@@ -77,12 +88,12 @@ func hold(gun: GunModel, at: Transform3D, shoulders: Array[Vector3], elbows: Arr
 		bends[side] = _wrist_bend(places[side].basis.inverse() * _lowers[side].basis.y, joint.along)
 
 
-## Places the left hand on its way between two grips. The hand changes shape halfway,
+## Places a hand on its way between two grips. The hand changes shape halfway,
 ## so it is placed by its wrist, or the whole arm would jump.
-func _between(from: Transform3D, from_grip: Dictionary, to: Transform3D, to_grip: Dictionary, amount: float) -> Transform3D:
-	var a := Outfits.wrist(LEFT, from_grip)
-	var b := Outfits.wrist(LEFT, to_grip)
-	var own := Outfits.wrist(LEFT, _grips[LEFT])
+func _between(side: int, from: Transform3D, from_grip: Dictionary, to: Transform3D, to_grip: Dictionary, amount: float) -> Transform3D:
+	var a := Outfits.wrist(side, from_grip)
+	var b := Outfits.wrist(side, to_grip)
+	var own := Outfits.wrist(side, _grips[side])
 	var along: Vector3 = (from.basis * a.along).normalized().slerp((to.basis * b.along).normalized(), amount)
 	var place := from.interpolate_with(to, amount)
 	var turn := Basis(Quaternion((place.basis * own.along).normalized(), along)) * place.basis

@@ -99,6 +99,40 @@ func tube(points: Array, radii: Array, look: Variant, sides := 5) -> void:
 	_skin(outlines, look)
 
 
+## Everything drawn so far on one side of x = 0, as a shaper of its own: the left half for
+## -1 and the right one for 1. The cut runs a little ragged. It is closed with rim along the
+## edge and look within, about the given middle, for shapes that are round about it.
+func half(side: float, middle: Vector3, rim: Color, look: Color) -> BodyShaper:
+	var result := BodyShaper.new()
+	for t in range(0, _corners.size(), 3):
+		var kept := PackedVector3Array()
+		var cut := PackedVector3Array()
+		for i in 3:
+			var a := _corners[t + i]
+			var b := _corners[t + (i + 1) % 3]
+			if a.x * side >= 0.0:
+				kept.append(a)
+			if (a.x >= 0.0) != (b.x >= 0.0):
+				# The same from either end, so that neighbours stay joined.
+				var low := a if a.x < b.x else b
+				var high := b if a.x < b.x else a
+				var at := low.lerp(high, -low.x / (high.x - low.x))
+				at.x = _hash(at) * 0.007
+				kept.append(at)
+				cut.append(at)
+		for i in range(1, kept.size() - 1):
+			for corner: Vector3 in [kept[0], kept[i], kept[i + 1]]:
+				result._corners.append(corner)
+				result._normals.append(_normals[t])
+				result._colors.append(_colors[t])
+		if cut.size() == 2:
+			var inside := middle + Vector3.RIGHT * side
+			result._triangle(middle, cut[0], cut[1], inside, rim)
+			var proud := Vector3.LEFT * side * 0.003
+			result._triangle(middle + proud, middle.lerp(cut[0], 0.86) + proud, middle.lerp(cut[1], 0.86) + proud, inside, look)
+	return result
+
+
 func box(size: Vector3, frame: Transform3D, look: Color) -> void:
 	var half := size / 2 * sqrt(2.0)
 	loft([[-size.y / 2, half.x, half.z], [size.y / 2, half.x, half.z]], look, 4, frame)

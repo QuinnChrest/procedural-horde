@@ -125,6 +125,15 @@ func test_only_the_mirror_shows_your_body() -> void:
 		assert_eq(piece.layers & mirror.camera.cull_mask, 0)
 
 
+## The host cannot tell which pellet went through which zombie.
+func test_only_single_bullets_go_through_zombies() -> void:
+	for id: StringName in Shop.WEAPONS:
+		assert_gte(Shop.pierce(id), 1)
+		if Shop.WEAPONS[id].pellets > 1:
+			assert_eq(Shop.pierce(id), 1, id)
+	assert_eq(Shop.pierce(&"goodbye"), 5, "the sniper rifle goes through most")
+
+
 func test_every_gun_can_be_picked_up_fired_and_reloaded() -> void:
 	main.start_range()
 	var game := main.game

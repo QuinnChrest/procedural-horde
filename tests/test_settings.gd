@@ -72,7 +72,7 @@ func test_every_action_is_listed_with_its_keys() -> void:
 	assert_eq(page._buttons[&"use"][0].text, "E")
 	assert_eq(page._buttons[&"use"][1].text, "-")
 	assert_eq(page._buttons[&"swap"][1].text, "Wheel down")
-	assert_eq(Hud.hint(), "WASD move   Shift run   Left click shoot   R reload   V melee   E use   1/2/Q weapons   F torch   Esc menu")
+	assert_eq(Hud.hint(), "WASD move   Shift run   Ctrl crouch   Left click shoot   R reload   V melee   E use   1/2/Q weapons   F torch   Esc menu")
 
 
 func test_a_new_key_works_at_once_and_is_kept() -> void:

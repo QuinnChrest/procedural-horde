@@ -23,10 +23,19 @@ const BALL := 0.16
 ## Moving further than this in one frame is a jump, not a step.
 const JUMP := 1.0
 const GUN_HOLD := Vector3(0.1, -0.1, -0.33)
+## How far everything above the legs comes down to crouch.
+const CROUCH_DROP := 0.4
+## Where a player keeps ammunition, on the left hip.
+const BELT := Vector3(-0.2, 0.93, -0.1)
+## Which way the right elbow points as a pistol comes down: in, not out like a wing.
+const WHIPPING_ELBOW := Vector3(-0.53, -0.46, 0.35)
 const PISTOL_HOLD := Vector3(0.02, 0.03, -0.56)
 
 var arms: Arms
 var head: MeshInstance3D
+## True once its head has been shot open.
+var is_split := false
+var _outfit: Dictionary
 var _pieces: Dictionary[StringName, MeshInstance3D] = {}
 ## Everything is posed at full size in here, and scaled as one.
 var _frame := Node3D.new()
@@ -66,6 +75,7 @@ func _build(outfit: Dictionary, size: float, lost_arm: int) -> void:
 	_frame.scale = Vector3.ONE * size
 	_frame.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_frame)
+	_outfit = outfit
 	var meshes := Outfits.pieces(outfit)
 	for piece: StringName in [&"hips", &"chest", &"head", &"thigh_l", &"thigh_r", &"shin_l", &"shin_r", &"foot_l", &"foot_r"]:
 		var node := MeshInstance3D.new()
@@ -121,7 +131,8 @@ func _limp() -> float:
 
 
 ## Puts the hips in place and the feet on the ground under them.
-func _stand(hips: Transform3D, lift: float, wide := 0.0) -> void:
+## split puts the left foot further forward and the right one back.
+func _stand(hips: Transform3D, lift: float, wide := 0.0, split := 0.0) -> void:
 	_pieces[&"hips"].transform = hips
 	var moving := clampf(_pace.length() / 0.6, 0.0, 1.0)
 	var running := _running()
@@ -137,7 +148,7 @@ func _stand(hips: Transform3D, lift: float, wide := 0.0) -> void:
 		# How much the foot is rolling over its toes, and how far they point up.
 		var roll := 1.0
 		var toes := 0.0
-		var spot := Vector3((HIP.x + 0.015 + wide) * way, Outfits.ANKLE, 0.02 + 0.03 * way)
+		var spot := Vector3((HIP.x + 0.015 + wide) * way, Outfits.ANKLE, 0.02 + (0.03 + split) * way)
 		var is_lame := side == _lame
 		if is_lame:
 			# Never comes past the body. It takes the weight for as long as the other foot
@@ -430,6 +441,68 @@ func spine() -> Vector3:
 	return (head_middle() - feet).normalized()
 
 
+## Seconds for a head to come apart, and how far each half then leans out.
+const SPLIT_TIME := 0.16
+const SPLIT_LEAN := 0.95
+## Where the halves hang on, at the base of the skull.
+const SPLIT_HINGE := Vector3(0.012, 0.03, 0.0)
+
+
+## Shot open: the head comes apart down the middle, and stays so. For zombies only.
+func split_head() -> void:
+	var meshes := Outfits.pieces(_outfit)
+	head.mesh = meshes.head_stump
+	is_split = true
+	var tween := create_tween().set_parallel()
+	for side in 2:
+		var way := -1.0 if side == 0 else 1.0
+		var hinge := Node3D.new()
+		hinge.position = SPLIT_HINGE * Vector3(way, 1, 1)
+		head.add_child(hinge)
+		var part := MeshInstance3D.new()
+		part.mesh = meshes[["head_l", "head_r"][side]]
+		part.position = -hinge.position
+		hinge.add_child(part)
+		tween.tween_property(hinge, ^"rotation:z", -SPLIT_LEAN * way, SPLIT_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	head.add_child(_burst())
+
+
+## Bits thrown up out of the head. They fall for a moment and are gone.
+static func _burst() -> CPUParticles3D:
+	var bits := CPUParticles3D.new()
+	var chunk := BoxMesh.new()
+	chunk.size = Vector3(0.022, 0.016, 0.026)
+	var look := StandardMaterial3D.new()
+	look.vertex_color_use_as_albedo = true
+	look.vertex_color_is_srgb = true
+	look.roughness = 0.5
+	chunk.material = look
+	bits.mesh = chunk
+	bits.position = Vector3(0, 0.15, 0)
+	bits.amount = 22
+	bits.lifetime = 0.7
+	bits.one_shot = true
+	bits.explosiveness = 1.0
+	bits.local_coords = false
+	bits.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	bits.emission_sphere_radius = 0.05
+	bits.direction = Vector3.UP
+	bits.spread = 65.0
+	bits.initial_velocity_min = 0.7
+	bits.initial_velocity_max = 2.4
+	bits.angular_velocity_min = -500.0
+	bits.angular_velocity_max = 500.0
+	bits.scale_amount_min = 0.5
+	bits.scale_amount_max = 1.4
+	var colors := Gradient.new()
+	colors.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	colors.offsets = [0.0, 0.6, 0.85]
+	colors.colors = [Outfits.FLESH, Outfits.BRAIN, Outfits.BONE]
+	bits.color_initial_ramp = colors
+	bits.emitting = true
+	return bits
+
+
 ## Lets the arms drop to the ground as a dead zombie falls on its back, from 0 to 1.
 func go_limp(amount: float) -> void:
 	_frame.position.y = -_sunk * (1.0 - amount)
@@ -447,28 +520,38 @@ func go_limp(amount: float) -> void:
 
 ## Upright with a gun in both hands. The gun must be a child of this figure, and is
 ## already where it should be.
-func aim(delta: float, gun: GunModel, pitch: float) -> void:
+func aim(delta: float, gun: GunModel, pitch: float, crouch := 0.0) -> void:
+	_step = 1.0 - 0.25 * crouch
 	_follow(delta)
 	var beat := _stride * TAU
 	var moving := clampf(_pace.length() / 1.0, 0.0, 1.0)
 	var fast := clampf((_pace.length() - 4.0) / 2.0, 0.0, 1.0)
 	var bob := _bounce() * 0.018 * moving + sin(_time * 1.8) * 0.004
-	var hips := Transform3D(Basis.from_euler(Vector3(-0.06 * moving, -0.3 - cos(beat) * 0.08 * moving, 0)), Vector3(0, 0.895 - 0.02 * moving + bob, 0.02))
-	_stand(hips, 0.08)
+	var hips := Transform3D(Basis.from_euler(Vector3(-0.06 * moving - 0.25 * crouch, -0.3 - cos(beat) * 0.08 * moving, 0)), Vector3(0, 0.895 - 0.02 * moving + bob - CROUCH_DROP * crouch, 0.02 + 0.06 * crouch))
+	_stand(hips, 0.08 - 0.03 * crouch, 0.05 * crouch, 0.13 * crouch)
 	# The left shoulder leads, to bring that hand to the front of the gun.
 	# With a pistol both arms reach out alike.
 	var turn := -0.08 if gun.handling.has("pistol") else -0.62
 	_turn = turn if _turn == INF or delta <= 0.0 else lerpf(_turn, turn, 1.0 - exp(-10.0 * delta))
-	var chest := Transform3D(Basis.from_euler(Vector3(-0.1 - 0.12 * fast + gun_pitch(gun, pitch) * 0.45, _turn, 0)), hips * Vector3(0, WAIST, 0))
+	# The whole body goes into a blow, bringing the right shoulder round to the front.
+	var blow := GunMotion.strike(gun.striking)
+	var twist := blow.dot(Vector3(-0.2, 0.55, 0.65) if gun.is_pistol() else Vector3(-0.2, 0.95, 1.1))
+	var stoop := blow.dot(Vector3(0.06, -0.16, -0.2)) - 0.05 * gun.loading()
+	var chest := Transform3D(Basis.from_euler(Vector3(-0.1 - 0.12 * fast - 0.05 * crouch + stoop + gun_pitch(gun, pitch) * 0.45, _turn + twist, 0)), hips * Vector3(0, WAIST, 0))
 	_pieces[&"chest"].transform = chest
-	head.transform = Transform3D(Basis.from_euler(Vector3(clampf(pitch * 0.8, -0.8, 0.7), 0, -0.05)), chest * Vector3(0, NECK, 0))
+	# Looks down at what the hands are doing to reload.
+	var look := lerpf(clampf(pitch * 0.8, -0.8, 0.7), -0.5, gun.loading() * 0.85)
+	head.transform = Transform3D(Basis.from_euler(Vector3(look, 0.12 * gun.loading(), -0.05)), chest * Vector3(0, NECK, 0))
 	var shoulders: Array[Vector3] = [_shoulder(chest, 0), _shoulder(chest, 1)]
-	arms.hold(gun, gun.transform, shoulders, [Vector3(-0.45, -1, 0.1), Vector3(0.75, -1, 0.35)])
+	var elbow := Vector3(0.75, -1, 0.35)
+	if gun.is_pistol():
+		elbow = elbow.lerp(WHIPPING_ELBOW, minf(blow.y + blow.z, 1.0))
+	arms.hold(gun, gun.transform, shoulders, [Vector3(-0.45, -1, 0.1), elbow])
 
 
-## How far up or down the gun points. It is brought back towards level to reload.
+## How far up or down the gun points. It is brought back towards level to reload or strike.
 static func gun_pitch(gun: GunModel, pitch: float) -> float:
-	return pitch * (1.0 - 0.75 * gun.tilt_amount())
+	return pitch * (1.0 - 0.75 * gun.busy())
 
 
 ## How far up or down a gun points while running, wherever its owner looks, and how much

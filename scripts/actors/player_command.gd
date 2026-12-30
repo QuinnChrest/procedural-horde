@@ -9,16 +9,18 @@ var move := Vector2.ZERO
 var yaw := 0.0
 var pitch := 0.0
 var sprint := false
+var crouch := false
 
 
 ## Values may come from another peer, so they are clamped to legal input.
-func set_from(new_move: Vector2, new_yaw: float, new_pitch: float, new_sprint: bool) -> void:
+func set_from(new_move: Vector2, new_yaw: float, new_pitch: float, new_sprint: bool, new_crouch := false) -> void:
 	if not (new_move.is_finite() and is_finite(new_yaw) and is_finite(new_pitch)):
 		return
 	move = new_move.limit_length(1.0)
 	yaw = wrapf(new_yaw, -PI, PI)
 	pitch = clampf(new_pitch, -1.5, 1.5)
 	sprint = new_sprint
+	crouch = new_crouch
 
 
 func aim_basis() -> Basis:

@@ -128,7 +128,7 @@ static func hint() -> String:
 	var walk := [&"move_forward", &"move_left", &"move_back", &"move_right"].map(Controls.title)
 	var is_short := walk.all(func(key: String) -> bool: return key.length() == 1)
 	var parts := [("" if is_short else "/").join(walk) + " move"]
-	for pair: Array in [[&"sprint", "run"], [&"shoot", "shoot"], [&"reload", "reload"], [&"melee", "melee"], [&"use", "use"]]:
+	for pair: Array in [[&"sprint", "run"], [&"crouch", "crouch"], [&"shoot", "shoot"], [&"reload", "reload"], [&"melee", "melee"], [&"use", "use"]]:
 		parts.append("%s %s" % [Controls.title(pair[0]), pair[1]])
 	parts.append("/".join([&"slot_1", &"slot_2", &"swap"].map(Controls.title)) + " weapons")
 	parts.append("%s torch" % Controls.title(&"flashlight"))
