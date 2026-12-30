@@ -12,6 +12,7 @@ Built with Godot 4.8.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`. Add `-- sheets`, `hands`, `map` or names of guns, such as `goose`, for only those.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game` or `range` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans. The window stays out of sight.
+- **Screenshots of the rooms:** `godot --audio-driver Dummy --path . res://tools/room_shots.tscn -- kitchen barn` shows each kind of room on six maps, without the gun or HUD. Name a theme or plot instead for every room of one map and views from outside, and add a number to skip that many maps.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
 
@@ -22,7 +23,7 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 | `scripts/daily/` | Date or typed text to seed, the local leaderboards, and `online_board.gd` for the shared ones |
 | `server/` | The leaderboard server (Node and SQLite) |
 | `scripts/map/` | Seed to `MapLayout` (pure data), then to 3D nodes and zombie pathfinding |
-| `scripts/map/themes/` | One floor plan and one look per map theme |
+| `scripts/map/themes/` | For each map theme: a floor plan, a look, and `_furniture.gd` with its furniture and small things |
 | `scripts/rules/game_state.gd` | Rounds, points, buying, reviving, and the difficulty curve; no nodes or networking |
 | `scripts/rules/shop.gd` | Weapon, perk and price tables |
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
@@ -71,15 +72,28 @@ Open areas are rooms without a building, so the rules, doors, windows and pathfi
 
 Rooms need not be rectangles. `rooms` has the main part of each and `annexes` the rest. A plan can also stand inner
 walls, low rails and tall hedges inside a room (in `edges`), and big set pieces (in `props`). The generator keeps
-doors, windows and goods clear of them. `map_plan.gd` has the shared pieces, such as nooks, lanes and double doors.
+doors, windows and goods clear of them. `map_plan.gd` has the shared pieces, such as lanes and double doors.
+
+`furnisher.gd` furnishes the rooms last, from the `SETS` in each plan. For every kind of room these say:
+
+- `must`: what stands along the walls in every such room, such as a stove, counter and sink. Each has shorter versions for small rooms. A map without space for them is drawn again.
+- `may`: more for the walls, until about 30% of an indoor floor is taken.
+- `middle`: at most one centrepiece, with a way round it.
+- `loose`: single pieces that need no wall.
+
+Furniture never stands in front of doors, windows, goods or stairs, always has free floor in front, and makes no dead ends.
+A piece is `[kind, cells wide, cells deep]`. Zombies must be able to reach a player beside any of it (`test_furniture.gd`).
+
+Small things, such as rugs, pictures, plates and spilled papers, come from `dress()` in the theme's furniture. They block
+nothing, so they must lie flat, hang close to a wall or overhead, or be on something solid. Use `_hash` or `roll` for them, never the map's `_rng`.
 
 Each theme has three plots, listed in its plan as `PLOTS`. To add one, write another `_draw_` function there, add its
 name, and say what it promises in `_plot_problems` in `test_map.gd`.
 
 To add a theme:
 
-1. Write a plan that extends `MapPlan`, like `hospital_plan.gd`: the rooms, their kinds, and what stands in them. Draw only from the `MapRng` it is given.
-2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, props, scenery, and what each floor sounds like (`footing`). Only props may block the way, and must fit their cells.
+1. Write a plan that extends `MapPlan`, like `hospital_plan.gd`: the rooms, their kinds, and the `SETS` of furniture in them. Draw only from the `MapRng` it is given.
+2. Write a look that extends `MapLook`, like `hospital_look.gd`: palettes, walls, roofs, scenery, and what each floor sounds like (`footing`). `EdgeFog` hides everything more than about 13 metres beyond the rooms, so build scenery only close by. Never draw a window on a wall: `pane_at` decides where there is glass, and `_lower_pane` and `_pane_chance` say what it looks like, so that every window goes through its wall into a room. Draw its furniture and small things in a file that extends `Furniture`. Only props may block the way, and must fit their cells.
 3. Add its name to `MapGenerator.THEMES`, and a case where the plan and the look are made (`map_generator.gd`, `map_builder.gd`).
 4. Say where its upper floor goes, in `storey()` in the plan.
 5. Add its buildings, open area and look to the checks in `test_map.gd`.
@@ -91,7 +105,9 @@ Keep floor area, windows and door prices close to the other themes, since the di
 
 Every map has one: over the farmhouse, along the back of the hospital's main block, or over the station's science hut.
 It is always two rooms with a free opening between them, and each has its own flight of stairs behind a door to buy, so
-there are two ways out. Zombies only break in on the ground, and climb the stairs like anyone else.
+there are two ways out. Zombies climb the stairs like anyone else, and break in through one or two boarded windows up there,
+so nobody can hold out by watching the stairs. Something outside leads up to each: a felled tree, a fire escape or a
+snowdrift. The other windows up there have glass in them, and are only for looking out.
 
 - A cell upstairs is the cell below it plus `MapLayout.UP`, on the same grid. Rooms, edges, doors, goods and pathfinding
   therefore need no special cases. Only `cell_at`, `floor_at` and the other functions between cells and points know about height.
@@ -99,6 +115,9 @@ there are two ways out. Zombies only break in on the ground, and climb the stair
 - Nothing falls or steps up. Bodies are put at `MapLayout.floor_at` every tick, on the host and on other peers alike.
   Floors and stairs stop bullets, sight and the use key (`Layers.FLOORS`), but not bodies.
 - A plan says where the floor goes in `storey()`. `MapGenerator` adds the rooms and finds places for the stairs.
+- A window upstairs that zombies use has its `outside` cell on a ledge, and a `ramp`: the ground cells under the way up.
+  `Zombie` walks up from `RAMP_FOOT` to `RAMP_TOP`, one `RAMP_GAP` behind another. Where it stands says all, so the climb
+  needs no messages. Each look draws its own `way_up`, which must follow `slope_at`.
 - Anything that compares places by `x` and `z` alone must check the height too, or it will reach through the floor.
 
 ## Multiplayer rules

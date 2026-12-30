@@ -9,7 +9,7 @@ const BUILDINGS := {
 }
 const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "8:9509d9d9f6a333c678dbca025b5ae9872c6c1855d95a2abe73a1bef037cd4872"
+const GOLDEN := "11:4b67ac52f29902deb4dafb3e2603db1f284714da74a29c7c4e87806f8331c1e0"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -97,6 +97,7 @@ func _problems(layout: MapLayout) -> Array[String]:
 		if blocked.has(window.inside):
 			problems.append("blocked window")
 	problems.append_array(_plot_problems(layout))
+	problems.append_array(_furniture_problems(layout))
 	if layout.building_of[layout.start_room] == MapLayout.OUTSIDE:
 		problems.append("starts outdoors")
 	if layout.attempts > 20:
@@ -120,6 +121,8 @@ func _problems(layout: MapLayout) -> Array[String]:
 	for i in layout.doors.size():
 		nav.open_door(i)
 	for window in layout.windows:
+		if layout.windows.any(func(other: Dictionary) -> bool: return other != window and other.outside == window.spawn):
+			problems.append("zombies dig out in front of another window")
 		if layout.room_at(window.spawn) != MapLayout.OUTSIDE:
 			problems.append("zombies would spawn indoors")
 		if nav.find_path(window.spawn, layout.spawn_cell).is_empty():
@@ -136,8 +139,7 @@ func _storey_problems(layout: MapLayout, nav: NavGrid) -> Array[String]:
 		return ["%d upper rooms and %d flights" % [upper.size(), layout.stairs.size()]] as Array[String]
 	if not layout.doorways.any(func(way: Dictionary) -> bool: return way.rooms == upper):
 		problems.append("no free way between the upper rooms")
-	if layout.windows.any(func(window: Dictionary) -> bool: return window.room in upper):
-		problems.append("a window upstairs")
+	problems.append_array(_upper_window_problems(layout, nav, upper))
 	if layout.size.y >= MapLayout.UP.y:
 		problems.append("the ground runs into the upper floor")
 	var blocked := layout.blocked_cells()
@@ -168,6 +170,30 @@ func _storey_problems(layout: MapLayout, nav: NavGrid) -> Array[String]:
 		if not nav.is_clear(layout.stand_point(flight.foot), layout.stand_point(flight.landing), 0.3) \
 				or not nav.is_clear(layout.stand_point(flight.landing), layout.stand_point(flight.foot), 0.3):
 			problems.append("no straight way along a flight")
+	return problems
+
+
+## Zombies must be able to climb in upstairs, or the stairs would be all there is to hold.
+func _upper_window_problems(layout: MapLayout, nav: NavGrid, upper: Array) -> Array[String]:
+	var problems: Array[String] = []
+	var windows := layout.windows.filter(func(window: Dictionary) -> bool: return window.room in upper)
+	if windows.is_empty() or windows.size() > MapGenerator.UPPER_WINDOWS:
+		problems.append("%d windows upstairs" % windows.size())
+	for window: Dictionary in windows:
+		var foot: Vector2i = window.ramp[-1]
+		if layout.kind_between(window.ramp[0], MapLayout.flat(window.inside)) != MapLayout.Edge.WALL:
+			problems.append("a way up over an opening")
+		for cell: Vector2i in window.ramp + [window.spawn]:
+			if layout.room_at(cell) != MapLayout.OUTSIDE or not layout.in_bounds(cell):
+				problems.append("a way up where players walk")
+			for other in layout.windows:
+				if other != window and maxi(absi(cell.x - other.spawn.x), absi(cell.y - other.spawn.y)) < 2:
+					problems.append("a way up in the way of another window")
+		var path := nav.find_path(window.spawn, window.inside)
+		if path.find(window.outside) == -1 or path.find(window.outside) != path.find(foot) + 1:
+			problems.append("no way up")
+		if not nav.find_path(window.inside, window.outside).is_empty() or not nav.find_path(window.outside, foot).is_empty():
+			problems.append("a way out by a window")
 	return problems
 
 
@@ -241,6 +267,60 @@ func _plot_problems(layout: MapLayout) -> Array[String]:
 							ways += 1
 					if ways < 2:
 						problems.append("dead end in the maze")
+	return problems
+
+
+
+## Rooms have what they need, and what stands in them leaves space to fight.
+func _furniture_problems(layout: MapLayout) -> Array[String]:
+	var problems: Array[String] = []
+	var plan: Dictionary = {&"farm": FarmPlan.SETS, &"hospital": HospitalPlan.SETS, &"station": StationPlan.SETS}[layout.theme]
+	var blocked := layout.blocked_cells()
+	var inside: Array[Array] = []
+	inside.resize(layout.rooms.size())
+	var filled: Dictionary[Vector2i, bool] = {}
+	var fixtures: Array = {&"farm": FarmPlan.FIXTURES, &"hospital": HospitalPlan.FIXTURES, &"station": StationPlan.FIXTURES}[layout.theme].map(func(fixture: Array) -> StringName: return fixture[0])
+	fixtures.append(&"lamp")
+	for prop in layout.props:
+		inside[layout.room_at(prop.cells[0])].append(prop.kind)
+		for cell: Vector2i in prop.cells:
+			if prop.kind not in fixtures:
+				filled[cell] = true
+		if prop.wall == Vector2i.ZERO:
+			continue
+		for cell: Vector2i in prop.cells:
+			if not prop.cells.has(cell + prop.wall) and layout.kind_between(cell, cell + prop.wall) != MapLayout.Edge.WALL:
+				problems.append("a %s away from its wall" % prop.kind)
+			if not prop.cells.has(cell - prop.wall) and (blocked.has(cell - prop.wall) or layout.kind_between(cell, cell - prop.wall) != MapLayout.Edge.OPEN):
+				problems.append("a %s with something in front of it" % prop.kind)
+	var count: Array[Vector2i] = []
+	count.resize(layout.rooms.size())
+	for cell in layout.indoor_cells():
+		var room := layout.room_at(cell)
+		count[room] += Vector2i(1, 1 if blocked.has(cell) else 0)
+		if blocked.has(cell):
+			continue
+		var ways := Vector2i.ZERO
+		for dir in MapLayout.DIRS:
+			var kind := layout.kind_between(cell, cell + dir)
+			if kind in [MapLayout.Edge.OPEN, MapLayout.Edge.DOORWAY, MapLayout.Edge.DOOR, MapLayout.Edge.WINDOW]:
+				var is_shut := kind == MapLayout.Edge.OPEN and blocked.has(cell + dir)
+				ways += Vector2i(0 if is_shut else 1, 0 if is_shut and not filled.has(cell + dir) else 1)
+		if layout.beyond(cell) != cell:
+			ways += Vector2i.ONE
+		if ways.x < 2 and ways.y >= 2:
+			problems.append("furniture makes a dead end in the %s at %s" % [layout.kinds[room], cell])
+	for room in layout.rooms.size():
+		var kind := layout.kinds[room]
+		for options: Array in plan[kind].get("must", []):
+			if not options.any(func(row: Array) -> bool: return row.all(func(piece: Array) -> bool: return inside[room].has(piece[0]))):
+				problems.append("a %s without what it needs" % kind)
+		# A little over what the furnisher aims for, as small rooms still get what they must have.
+		if layout.building_of[room] != MapLayout.OUTSIDE and count[room].y > count[room].x * (Furnisher.COVER + 0.12):
+			problems.append("a crowded %s" % kind)
+	for dir in MapLayout.DIRS:
+		if blocked.has(layout.spawn_cell + dir) or layout.kind_between(layout.spawn_cell, layout.spawn_cell + dir) != MapLayout.Edge.OPEN:
+			problems.append("no room for four at the start")
 	return problems
 
 
@@ -327,12 +407,12 @@ func test_every_theme_comes_up_about_as_often() -> void:
 
 
 func test_the_looks_cover_everything_the_plans_can_ask_for() -> void:
-	_check_look(&"farm", FarmPlan.PROPS, FarmLook.PALETTES)
-	_check_look(&"hospital", HospitalPlan.PROPS, HospitalLook.PALETTES)
-	_check_look(&"station", StationPlan.PROPS, StationLook.PALETTES)
+	_check_look(&"farm", FarmPlan.SETS, FarmLook.PALETTES)
+	_check_look(&"hospital", HospitalPlan.SETS, HospitalLook.PALETTES)
+	_check_look(&"station", StationPlan.SETS, StationLook.PALETTES)
 
 
-func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
+func _check_look(theme: StringName, sets: Dictionary, palettes: Array) -> void:
 	assert_eq(palettes.size(), MapGenerator.LOOKS)
 	var map_seed := 0
 	while MapGenerator.generate(map_seed).theme != theme:
@@ -342,12 +422,17 @@ func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
 	# Builds the whole place, so a missing colour or surface is an error here.
 	map.setup(GameState.new(MapGenerator.generate(map_seed)))
 	assert_has(MatchSounds.TAKES, StringName("step_%s" % map._look.footing(&"")), "beyond the walls")
-	for kind: StringName in props:
+	for kind: StringName in sets:
 		assert_has(MatchSounds.TAKES, StringName("step_%s" % map._look.footing(kind)), kind)
-	var kinds := {&"lamp": 1}
-	for kind: StringName in props:
-		for entry: Array in props[kind]:
-			kinds[entry[0]] = entry[1]
+	var kinds := {&"lamp": Vector2i.ONE}
+	for kind: StringName in sets:
+		var rows: Array = sets[kind].get("may", []) + [sets[kind].get("middle", []), sets[kind].get("loose", [])]
+		for options: Array in sets[kind].get("must", []):
+			rows.append_array(options)
+		for row: Array in rows:
+			for piece: Array in row:
+				var cells := Vector2i(piece[1], piece[2] if piece.size() > 2 else 1)
+				kinds[piece[0]] = cells.min(kinds.get(piece[0], cells))
 	for fixture: Array in {&"farm": FarmPlan.FIXTURES, &"hospital": HospitalPlan.FIXTURES, &"station": StationPlan.FIXTURES}[theme]:
 		var node := Node3D.new()
 		var size: Vector3 = map._look.prop(node, fixture[0])
@@ -359,6 +444,6 @@ func _check_look(theme: StringName, props: Dictionary, palettes: Array) -> void:
 		var size: Vector3 = map._look.prop(node, kind)
 		assert_gt(node.get_child_count(), 0, kind)
 		# Pathfinding only knows about whole cells, so nothing may stick out.
-		assert_true(size.x <= kinds[kind] * MapLayout.CELL and size.z <= MapLayout.CELL, kind)
+		assert_true(size.x <= kinds[kind].x * MapLayout.CELL and size.z <= kinds[kind].y * MapLayout.CELL, kind)
 		node.free()
 	map.free()

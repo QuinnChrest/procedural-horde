@@ -31,9 +31,15 @@ func start_kinds() -> Array:
 	return []
 
 
-## What may stand in a kind of room, as [kind, length in cells].
-func props_for(_kind: StringName) -> Array:
-	return []
+## What stands in a kind of room. Every part may be left out:
+## - must: for each entry, the first of its rows that fits. Without any, the map is redrawn.
+## - may: more rows, until the room is full enough.
+## - middle: one of these, in the middle if there is space.
+## - loose: more that stand free, with floor all round.
+## A row is a list of pieces that stand side by side along a wall. A piece is [kind,
+## cells along the wall, cells out from it], and the last can be left out of rows if it is 1.
+func sets_for(_kind: StringName) -> Dictionary:
+	return {}
 
 
 ## The kinds of room that are open to the sky.
@@ -126,6 +132,7 @@ func _turn_at_random() -> void:
 	for prop in _layout.props:
 		for n in prop.cells.size():
 			prop.cells[n] = _turned_cell(prop.cells[n], is_mirrored, turns)
+		prop.wall = _turned_cell(prop.wall, is_mirrored, turns) - _turned_cell(Vector2i.ZERO, is_mirrored, turns)
 	var edges: Dictionary[Vector3i, int] = {}
 	for edge in _layout.edges:
 		var cells := MapLayout.edge_cells(edge)
@@ -188,12 +195,12 @@ func _split_in_two(rect: Rect2i, names: Array, id: int, annexes: Array[Rect2i], 
 	_add_room(last, names[1], id, lasts)
 
 
-func _place_square(kind: StringName, rect: Rect2i) -> void:
+func _place_square(kind: StringName, rect: Rect2i, wall := Vector2i.ZERO) -> void:
 	var cells: Array[Vector2i] = []
 	for y in range(rect.position.y, rect.end.y):
 		for x in range(rect.position.x, rect.end.x):
 			cells.append(Vector2i(x, y))
-	_layout.props.append({kind = kind, cells = cells})
+	_layout.props.append({kind = kind, cells = cells, wall = wall})
 
 
 ## Fills a rectangle with lanes, going round and past each other but never to a dead end.
@@ -204,7 +211,7 @@ func _divide(rect: Rect2i, kind: MapLayout.Edge, most: int, middle: StringName) 
 	var clearing := Rect2i(_rng.randi_range(0, grid.x - 2), _rng.randi_range(0, grid.y - 2), 2, 2)
 	if grid.x > 4 or grid.y > 3:
 		clearing.position = clearing.position.clamp(Vector2i(mini(1, grid.x - 3), mini(1, maxi(grid.y - 3, 0))), Vector2i(maxi(grid.x - 3, 0), maxi(grid.y - 3, 0)))
-	_layout.props.append({kind = middle, cells = [rect.position + clearing.position * LANE + Vector2i.ONE] as Array[Vector2i]})
+	_place_square(middle, Rect2i(rect.position + clearing.position * LANE + Vector2i.ONE, Vector2i.ONE))
 	var borders := []
 	for y in grid.y:
 		for x in grid.x:
@@ -272,10 +279,3 @@ func _jut(room: int, axis: int, at: int, is_far: bool, length: int, kind: MapLay
 			return
 	for i in length:
 		_layout.edges[MapLayout.edge_between(cell + inwards * i, cell + inwards * i + along)] = kind
-
-
-## A short inner barrier, which makes a corner to hide in or be caught in.
-func _add_nook(room: int, kind := MapLayout.Edge.WALL) -> void:
-	var rect := _layout.rooms[room]
-	var axis := _rng.randi_range(0, 1)
-	_jut(room, axis, _rng.randi_range(2, rect.size[axis] - 2), _rng.chance(0.5), 2, kind)

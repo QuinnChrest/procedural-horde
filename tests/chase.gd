@@ -37,10 +37,13 @@ func _chase_on(map_seed: int) -> void:
 	var player := game.local_player()
 	var blocked := game.layout.blocked_cells()
 	for room in game.layout.rooms.size():
-		# The far corner of the last part: the hardest place to get to.
-		var cell: Vector2i = game.layout.parts(room)[-1].end - Vector2i.ONE
-		while blocked.has(cell) or game.layout.is_stair(cell):
-			cell.x -= 1
+		# The last free cell of the last part: the hardest place to get to.
+		var part: Rect2i = game.layout.parts(room)[-1]
+		var cell := part.position
+		for i in part.get_area():
+			var next := part.position + Vector2i(i % part.size.x, i / part.size.x)
+			if not blocked.has(next) and not game.layout.is_stair(next) and game.layout.room_at(next) == room:
+				cell = next
 		player.teleport(MapLayout.cell_center(cell))
 		var arrived := func() -> bool:
 			game.state.players[1].hp = 1e9

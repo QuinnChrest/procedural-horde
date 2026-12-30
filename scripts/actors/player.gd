@@ -168,8 +168,18 @@ func _simulate(delta: float) -> void:
 	velocity = velocity.move_toward(wish, 45 * delta)
 	velocity.y = 0.0
 	move_and_slide()
+	_keep_out_of_walls()
 	# The floor decides, so that bumping into a horde never lifts anyone off it.
 	global_position.y = _match.layout.floor_at(global_position)
+
+
+## A horde pressing from all sides pushes a body a little into the wall behind it each tick,
+## and at last through it. So the walls have the last word.
+func _keep_out_of_walls() -> void:
+	var everything := collision_mask
+	collision_mask &= ~Layers.ZOMBIES
+	move_and_collide(Vector3.ZERO, false, 0.001, true)
+	collision_mask = everything
 
 
 func _follow_host(delta: float) -> void:

@@ -26,18 +26,19 @@ const DARK := Color(0.12, 0.13, 0.15)
 const RED := Color(0.75, 0.08, 0.07)
 const GREEN := Color(0.25, 0.42, 0.37)
 const GLASS := Color(0.08, 0.11, 0.15)
+const YELLOW := Color(0.66, 0.52, 0.12)
 const PAINT := Color(0.72, 0.6, 0.15)
 ## How much of the bay's front is a gate, about as wide as the road outside.
 const GATEWAY := 6.0
 const LEAF := Color(0.16, 0.24, 0.13)
 ## Height of the floors above the ground floor.
-const UPSTAIRS := 6.4
 ## One room in this many has a failing light.
 const FLICKER := 3
 
 
 func _init(map: MapBuilder, layout: MapLayout) -> void:
 	super(map, layout, PALETTES)
+	_furniture = HospitalFurniture.new(self, map, layout)
 
 
 # --- Rooms ---
@@ -188,9 +189,34 @@ func _banister() -> Color:
 	return STEEL.darkened(0.2)
 
 
-## The storeys have their own rows of windows outside: see _add_roof.
-func _has_outer_panes() -> bool:
-	return false
+## A fire escape: iron stairs down from a marked way out.
+func way_up(node: Node3D) -> void:
+	const STEPS := 14
+	const HALF := 0.62
+	var iron := STEEL.darkened(0.45)
+	var fall := Vector3(0, slope_at(5.2), 4.2)
+	Shapes.box(node, Vector3(HALF * 2 + 0.1, 0.07, 0.95), Vector3(0, -0.035, 0.55), iron)
+	for n in STEPS:
+		var out := 1.0 + fall.z * (n + 0.5) / STEPS
+		Shapes.box(node, Vector3(HALF * 2, 0.05, 0.3), Vector3(0, slope_at(out) - 0.03, out), iron.lightened(0.12))
+	for side: float in [-HALF, HALF]:
+		for up: float in [-0.12, 0.5, 0.95]:
+			var beam := Shapes.box(node, Vector3(0.05, 0.22 if up < 0.0 else 0.05, fall.length()), Vector3(side, fall.y / 2 + up, 1.0 + fall.z / 2), iron if up < 0.0 else YELLOW)
+			beam.rotation.x = atan2(-fall.y, fall.z)
+			if up > 0.0:
+				Shapes.box(node, Vector3(0.05, 0.05, 0.9), Vector3(side, up, 0.55), YELLOW)
+		for n in 5:
+			var out := 1.0 + fall.z * n / 4.0
+			Shapes.box(node, Vector3(0.05, 0.98, 0.05), Vector3(side, slope_at(out) + 0.47, out), iron)
+		Shapes.box(node, Vector3(0.09, MapLayout.STOREY, 0.09), Vector3(side, -MapLayout.STOREY / 2, 1.0), iron)
+	var brace := Shapes.box(node, Vector3(0.04, 0.04, Vector2(HALF * 2, 2.6).length()), Vector3(0, -1.7, 1.0), iron)
+	brace.rotation = Vector3(atan2(2.6, HALF * 2), PI / 2, 0)
+	# Lit on both sides of the wall.
+	for z: float in [0.13, -0.13]:
+		Shapes.box(node, Vector3(1.0, 0.3, 0.06), Vector3(0, 2.42, z), GREEN.darkened(0.2))
+		var text := Shapes.label(node, "FIRE EXIT", Vector3(0, 2.42, z * 1.35), 44)
+		text.modulate = Color(0.75, 1.0, 0.85)
+		text.rotation.y = 0.0 if z > 0.0 else PI
 
 
 ## Where the road meets the bay.
@@ -234,12 +260,21 @@ func door(node: Node3D, width: float, height: float) -> void:
 		for n in 5:
 			Shapes.box(node, Vector3(width, height * 0.13, 0.09), Vector3.UP * height * (n + 0.5) / 5, RED if n % 2 == 0 else WHITE)
 		return
-	Shapes.box(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, WHITE.darkened(0.15))
+	# Two leaves with real glass in them.
+	const PANE := Vector2(0.3, 0.5)
+	var foot := height * 0.5
+	var head := foot + PANE.y
+	Shapes.box(node, Vector3(width, foot, 0.1), Vector3.UP * foot / 2, WHITE.darkened(0.15))
+	Shapes.box(node, Vector3(width, height - head, 0.1), Vector3.UP * (height + head) / 2, WHITE.darkened(0.15))
+	var beside := width / 4 - PANE.x / 2
+	for x: float in [-1.0, 1.0]:
+		for from: float in [0.0, width / 4 + PANE.x / 2]:
+			Shapes.box(node, Vector3(beside, PANE.y, 0.1), Vector3(x * (from + beside / 2), foot + PANE.y / 2, 0), WHITE.darkened(0.15))
+		Shapes.box(node, Vector3(PANE.x, PANE.y, 0.012), Vector3(x * width / 4, foot + PANE.y / 2, 0), _glass()).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Shapes.box(node, Vector3(0.03, height, 0.12), Vector3.UP * height / 2, DARK)
 	for side: float in [-1.0, 1.0]:
 		Shapes.box(node, Vector3(width, 0.32, 0.02), Vector3(0, 0.16, side * 0.055), STEEL)
 		for x: float in [-1.0, 1.0]:
-			Shapes.box(node, Vector3(0.26, 0.42, 0.02), Vector3(x * width / 4, height * 0.57, side * 0.055), GLASS)
 			Shapes.box(node, Vector3(width * 0.38, 0.06, 0.05), Vector3(x * width / 4, height * 0.42, side * 0.07), STEEL.lightened(0.2))
 
 
@@ -249,35 +284,47 @@ func _build_roof(building: Dictionary) -> void:
 		_add_roof(wing, false)
 
 
-## Only the main part has more floors on top.
+## Flat, straight on top of the rooms: nothing up there that nobody can get to.
 func _add_roof(rect: Rect2i, is_main: bool) -> void:
-	var size := Vector3(rect.size.x, 0, rect.size.y) * CELL
-	var middle := MapLayout.rect_center(rect)
 	if not is_main:
 		_add_slab(rect, 0.36, HEIGHT + 0.11, HEIGHT + 0.66, CONCRETE)
-		Shapes.box(_map.ceiling, Vector3(1.6, 0.9, 1.2), middle + Vector3.UP * (HEIGHT + 1.1), STEEL.darkened(0.25))
+		_roof_box(rect, HEIGHT + 0.66)
 		return
-	var foot := HEIGHT + 0.5
-	# Solid from its ceilings up, which are a storey higher over the part you can go up to.
+	# A storey higher over the part you can go up to.
 	var upper := _upper_rect()
 	for part: Rect2i in [upper, _beside(rect, upper)]:
 		if part.has_area():
 			var top := _roof_height(part)
 			_add_slab(part, 0.36, top + 0.11, top + 0.51, CONCRETE)
-			_add_slab(part, 0.1, top + 0.5, foot + UPSTAIRS, _siding(&"main"))
-	Shapes.box(_map.ceiling, size + Vector3(0.5, 0.4, 0.5), middle + Vector3.UP * (foot + UPSTAIRS + 0.2), CONCRETE)
-	for dir in MapLayout.DIRS:
-		var out := Vector3(dir.x, 0, dir.y)
-		var side := Vector3(absf(out.z), 0, absf(out.x))
-		var length := size.dot(side)
-		var count := floori(length / 2.6)
-		for level in 2:
-			for n in count:
-				var at := middle + out * (absf(size.dot(out)) / 2 + 0.11) + side * length * ((n + 0.5) / count - 0.5) + Vector3.UP * (foot + 1.6 + level * 3.1)
-				var is_lit := _hash(n + level * 31, dir.x * 7 + dir.y * 13) > 0.88
-				Shapes.box(_map.ceiling, side * 1.5 + Vector3.UP * 1.6 + out.abs() * 0.06, at, CONCRETE)
-				Shapes.box(_map.ceiling, side * 1.3 + Vector3.UP * 1.4 + out.abs() * 0.1, at, _glow(Color(0.55, 0.5, 0.3)) if is_lit else GLASS)
-	_hang_sign(middle + Vector3(_layout.front.x, 0, _layout.front.y) * (absf(size.dot(Vector3(_layout.front.x, 0, _layout.front.y))) / 2 + 0.16), foot)
+			_add_slab(part, 0.1, top + 0.5, top + 0.8, _siding(&"main"))
+			_add_slab(part, 0.3, top + 0.8, top + 0.92, CONCRETE)
+			_roof_box(part, top + 0.92)
+	var front := Vector3(_layout.front.x, 0, _layout.front.y)
+	var size := Vector3(rect.size.x, 0, rect.size.y) * CELL
+	var is_high := upper.has_area() and _ends_at(upper, rect, _layout.front)
+	_hang_sign(MapLayout.rect_center(rect) + front * (absf(size.dot(front)) / 2 + 0.16), _roof_height(upper if is_high else rect) + 0.5)
+
+
+## True when a part reaches as far this way as the whole.
+func _ends_at(part: Rect2i, whole: Rect2i, dir: Vector2i) -> bool:
+	return Vector2(part.get_center() - whole.get_center()).dot(dir) > 0.0
+
+
+## The machines that air the rooms below.
+func _roof_box(rect: Rect2i, at: float) -> void:
+	Shapes.box(_map.ceiling, Vector3(1.6, 0.9, 1.2), MapLayout.rect_center(rect) + Vector3.UP * (at + 0.45), STEEL.darkened(0.25))
+
+
+func _has_flat_roofs() -> bool:
+	return true
+
+
+func _pane_chance(_kind: StringName) -> float:
+	return 0.45
+
+
+func _lower_pane(_kind: StringName) -> Vector3:
+	return Vector3(1.0, 0.7, 1.35)
 
 
 ## A solid block over a rectangle, sticking out all round, between two heights.
@@ -305,9 +352,13 @@ func _hang_sign(at: Vector3, foot: float) -> void:
 	node.position = Vector3(centre.x if _layout.front.x == 0 else at.x, 0, centre.z if _layout.front.y == 0 else at.z)
 	node.rotation.y = atan2(_layout.front.x, _layout.front.y)
 	_map.ceiling.add_child(node)
-	Shapes.box(node, Vector3(2.6, 2.6, 0.1), Vector3(0, foot + 4.4, 0), WHITE)
-	Shapes.box(node, Vector3(2.0, 0.66, 0.1), Vector3(0, foot + 4.4, 0.05), RED)
-	Shapes.box(node, Vector3(0.66, 2.0, 0.1), Vector3(0, foot + 4.4, 0.055), RED)
+	# The cross stands on the roof.
+	var cross := foot + 2.4
+	for x: float in [-0.9, 0.9]:
+		Shapes.box(node, Vector3(0.1, 1.2, 0.1), Vector3(x, foot + 1.0, -0.12), DARK)
+	Shapes.box(node, Vector3(2.6, 2.6, 0.1), Vector3(0, cross, 0), WHITE)
+	Shapes.box(node, Vector3(2.0, 0.66, 0.1), Vector3(0, cross, 0.05), RED)
+	Shapes.box(node, Vector3(0.66, 2.0, 0.1), Vector3(0, cross, 0.055), RED)
 	Shapes.box(node, Vector3(6.0, 0.8, 0.16), Vector3(0, foot + 0.35, 0.08), RED.darkened(0.3))
 	Shapes.label(node, "EMERGENCY", Vector3(0, foot + 0.35, 0.18), 150)
 
@@ -315,6 +366,9 @@ func _hang_sign(at: Vector3, foot: float) -> void:
 # --- Props ---
 
 func prop(node: Node3D, kind: StringName) -> Vector3:
+	var space := _furniture.build(node, kind)
+	if space != Vector3.ZERO:
+		return space
 	match kind:
 		&"lamp":
 			Shapes.cylinder(node, 0.09, 4.2, Vector3(0, 2.1, 0), STEEL.darkened(0.45))
@@ -362,10 +416,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 				Shapes.box(node, Vector3(0.12, 0.5, 0.12), Vector3(side * 0.17, 1.62, 0.14), CONCRETE.lightened(0.15)).rotation = Vector3(-0.7, 0, side * 0.4)
 				Shapes.box(node, Vector3(0.5, 0.9, 0.05), Vector3(side * 0.32, 1.7, -0.2), CONCRETE.lightened(0.08)).rotation.z = side * -0.35
 			return Vector3(0.95, 2.1, 0.95)
-		&"gurney":
-			_cot(node, 0.82)
-			Shapes.box(node, Vector3(1.5, 0.14, 0.5), Vector3(0.1, 0.98, 0), WHITE)
-			return Vector3(2.15, 1.05, 0.85)
 		&"bed":
 			_cot(node, 0.62)
 			Shapes.box(node, Vector3(1.3, 0.06, 0.94), Vector3(0.32, 0.76, 0), Color(0.42, 0.6, 0.62))
@@ -373,16 +423,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			for x: float in [-1.1, 1.1]:
 				Shapes.box(node, Vector3(0.06, 0.55 if x > 0 else 0.8, 0.95), Vector3(x, 0.75, 0), STEEL.lightened(0.25))
 			return Vector3(2.3, 1.1, 1.0)
-		&"screen":
-			for n in 3:
-				var panel := Node3D.new()
-				panel.position = Vector3((n - 1) * 0.86, 0, 0)
-				panel.rotation.y = 0.3 if n % 2 == 0 else -0.3
-				node.add_child(panel)
-				Shapes.box(panel, Vector3(0.84, 1.45, 0.03), Vector3(0, 1.05, 0), GREEN.lightened(0.35))
-				for x: float in [-0.43, 0.43]:
-					Shapes.box(panel, Vector3(0.04, 1.85, 0.04), Vector3(x, 0.93, 0), STEEL)
-			return Vector3(2.65, 1.85, 0.4)
 		&"locker":
 			for x: float in [-0.29, 0.29]:
 				Shapes.box(node, Vector3(0.56, 1.85, 0.55), Vector3(x, 0.93, 0), GREEN)
@@ -390,14 +430,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 					Shapes.box(node, Vector3(0.48, 1.7, 0.02), Vector3(x, 0.93, z), GREEN.lightened(0.12))
 					Shapes.box(node, Vector3(0.3, 0.1, 0.03), Vector3(x, 1.55, z), DARK)
 			return Vector3(1.15, 1.85, 0.6)
-		&"drip":
-			for turn in 2:
-				Shapes.box(node, Vector3(0.7, 0.05, 0.06), Vector3(0, 0.06, 0), STEEL).rotation.y = turn * PI / 2
-			Shapes.cylinder(node, 0.025, 1.9, Vector3(0, 0.98, 0), STEEL.lightened(0.2))
-			Shapes.box(node, Vector3(0.5, 0.03, 0.03), Vector3(0, 1.9, 0), STEEL.lightened(0.2))
-			Shapes.box(node, Vector3(0.16, 0.28, 0.07), Vector3(0.2, 1.7, 0), Color(0.6, 0.12, 0.12))
-			Shapes.box(node, Vector3(0.16, 0.28, 0.07), Vector3(-0.2, 1.7, 0), Color(0.75, 0.82, 0.8))
-			return Vector3(0.6, 1.9, 0.6)
 		&"trolley":
 			for y: float in [0.3, 0.88]:
 				Shapes.box(node, Vector3(0.95, 0.04, 0.6), Vector3(0, y, 0), STEEL.lightened(0.15))
@@ -406,22 +438,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			Shapes.cylinder(node, 0.05, 0.2, Vector3(0.25, 1.0, -0.1), Color(0.5, 0.25, 0.1))
 			Shapes.cylinder(node, 0.04, 0.14, Vector3(0.35, 0.97, 0.1), Color(0.2, 0.4, 0.55))
 			return Vector3(1.0, 1.05, 0.65)
-		&"wheelchair":
-			Shapes.box(node, Vector3(0.52, 0.07, 0.5), Vector3(0, 0.52, 0), DARK)
-			Shapes.box(node, Vector3(0.07, 0.55, 0.5), Vector3(-0.27, 0.82, 0), DARK)
-			Shapes.box(node, Vector3(0.3, 0.04, 0.4), Vector3(0.42, 0.14, 0), STEEL)
-			for z: float in [-0.31, 0.31]:
-				Shapes.cylinder(node, 0.32, 0.04, Vector3(-0.08, 0.32, z), DARK).rotation.x = PI / 2
-				Shapes.cylinder(node, 0.25, 0.05, Vector3(-0.08, 0.32, z), STEEL).rotation.x = PI / 2
-				Shapes.cylinder(node, 0.09, 0.04, Vector3(0.36, 0.09, z), DARK).rotation.x = PI / 2
-				Shapes.box(node, Vector3(0.5, 0.05, 0.06), Vector3(0, 0.76, z), STEEL)
-			return Vector3(1.0, 1.1, 0.75)
-		&"operating_table":
-			Shapes.box(node, Vector3(0.7, 0.12, 0.6), Vector3(0, 0.06, 0), STEEL.darkened(0.3))
-			Shapes.box(node, Vector3(0.35, 0.75, 0.35), Vector3(0, 0.45, 0), STEEL)
-			Shapes.box(node, Vector3(2.1, 0.12, 0.72), Vector3(0, 0.88, 0), GREEN)
-			Shapes.box(node, Vector3(1.0, 0.02, 0.5), Vector3(0.1, 0.95, 0), Color(0.36, 0.05, 0.05))
-			return Vector3(2.15, 0.98, 0.8)
 		&"monitor":
 			Shapes.box(node, Vector3(0.6, 0.85, 0.5), Vector3(0, 0.45, 0), WHITE.darkened(0.2))
 			Shapes.box(node, Vector3(0.62, 0.46, 0.42), Vector3(0, 1.15, 0), DARK)
@@ -438,23 +454,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 				var lump := Shapes.ball(node, part.z, Vector3(part.x, part.y, 0), WHITE)
 				lump.scale = Vector3(part.w, 0.75, 1.1)
 			return Vector3(2.35, 1.12, 1.0)
-		&"drawers":
-			Shapes.box(node, Vector3(2.6, 1.95, 0.9), Vector3(0, 0.98, 0), STEEL.darkened(0.2))
-			for side: float in [-1.0, 1.0]:
-				for n in 3:
-					for row in 3:
-						var at := Vector3((n - 1) * 0.84, 0.36 + row * 0.62, side * 0.46)
-						Shapes.box(node, Vector3(0.76, 0.54, 0.03), at, STEEL.lightened(0.1))
-						Shapes.box(node, Vector3(0.24, 0.05, 0.05), at + Vector3(0, 0.08, side * 0.03), DARK)
-			return Vector3(2.65, 1.95, 1.0)
-		&"lab_bench":
-			Shapes.box(node, Vector3(2.4, 0.85, 0.85), Vector3(0, 0.43, 0), WHITE.darkened(0.15))
-			Shapes.box(node, Vector3(2.5, 0.06, 0.95), Vector3(0, 0.88, 0), DARK)
-			for n in 4:
-				Shapes.cylinder(node, 0.05, 0.16 + 0.05 * (n % 2), Vector3(-0.8 + n * 0.17, 1.0, 0.1), [Color(0.2, 0.6, 0.3), Color(0.6, 0.2, 0.2), Color(0.25, 0.4, 0.7), Color(0.7, 0.6, 0.2)][n])
-			Shapes.box(node, Vector3(0.2, 0.05, 0.26), Vector3(0.6, 0.94, 0), DARK.lightened(0.2))
-			Shapes.cylinder(node, 0.04, 0.32, Vector3(0.6, 1.12, 0), WHITE).rotation.x = 0.4
-			return Vector3(2.5, 0.95, 0.95)
 		&"fridge":
 			Shapes.box(node, Vector3(0.95, 1.95, 0.75), Vector3(0, 0.98, 0), WHITE)
 			for z: float in [-0.385, 0.385]:
@@ -466,12 +465,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			for spot: Array in [[Vector3(0.7, 0.5, 0.6), Vector3(-0.2, 0.25, 0.15), 0.1], [Vector3(0.5, 0.4, 0.5), Vector3(0.36, 0.2, -0.25), 0.5], [Vector3(0.5, 0.36, 0.45), Vector3(-0.15, 0.68, 0.1), -0.3]]:
 				Shapes.box(node, spot[0], spot[1], Color(0.56, 0.43, 0.28)).rotation.y = spot[2]
 			return Vector3(1.25, 0.9, 1.15)
-		&"desk":
-			Shapes.box(node, Vector3(2.6, 1.0, 0.75), Vector3(0, 0.5, 0), Patterns.material(&"planks", Color(0.5, 0.38, 0.26)))
-			Shapes.box(node, Vector3(2.75, 0.07, 0.95), Vector3(0, 1.03, 0), WHITE)
-			Shapes.box(node, Vector3(0.5, 0.36, 0.06), Vector3(-0.5, 1.28, 0), DARK)
-			Shapes.box(node, Vector3(0.32, 0.03, 0.24), Vector3(0.45, 1.08, 0.1), Color(0.85, 0.83, 0.7)).rotation.y = 0.3
-			return Vector3(2.75, 1.1, 0.95)
 		&"chairs":
 			Shapes.box(node, Vector3(2.4, 0.06, 0.06), Vector3(0, 0.36, 0), STEEL.darkened(0.3))
 			for n in 4:
@@ -489,14 +482,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 					Shapes.box(node, Vector3(0.6, 0.16, 0.03), Vector3(-0.1, y, z), Color(0.6, 0.35, 0.15))
 				Shapes.box(node, Vector3(0.7, 0.2, 0.03), Vector3(-0.1, 0.35, z), DARK)
 			return Vector3(1.05, 1.95, 0.88)
-		&"shelves":
-			for y: float in [0.15, 0.65, 1.15, 1.65]:
-				Shapes.box(node, Vector3(2.5, 0.05, 0.6), Vector3(0, y, 0), STEEL)
-				for n in 7:
-					var pick := _hash(n, roundi(y * 20))
-					Shapes.box(node, Vector3(0.22, 0.16 + 0.16 * pick, 0.4), Vector3((n - 3) * 0.34, y + 0.1 + 0.08 * pick, 0), [WHITE, Color(0.3, 0.5, 0.6), Color(0.62, 0.3, 0.22), Color(0.6, 0.6, 0.4)][int(pick * 4)])
-			_legs(node, Vector3(2.45, 1.95, 0.55), 0.05, STEEL.darkened(0.3))
-			return Vector3(2.55, 1.95, 0.65)
 	push_error("The hospital has no prop called %s" % kind)
 	return Vector3.ONE
 
@@ -589,22 +574,15 @@ func _build_land() -> void:
 	for n in 14:
 		Shapes.box(_map, front.abs() * 1.8 + side.abs() * 0.14 + Vector3.UP * 0.01, gate + front * (3.0 + n * 4.0), Color(0.6, 0.6, 0.55))
 	var paints := [Color(0.4, 0.12, 0.1), Color(0.16, 0.24, 0.36), Color(0.5, 0.5, 0.48), Color(0.2, 0.24, 0.2), Color(0.55, 0.46, 0.28)]
-	for n in 12:
+	for n in 6:
 		var way := -1.0 if n % 2 == 0 else 1.0
 		if _hash(n, 5) > 0.25:
 			# Past the edge of the map, where nothing walks.
 			var out := absf(extent.dot(front)) / 2 - (gate - extent / 2).dot(front) + 3.0
 			_car(gate + front * (out + (n / 6) * 7.5) + side * way * (6.0 + (n / 2 % 3) * 3.4), front, paints[int(_hash(n, 9) * 5)])
-	for n in 3:
+	for n in 1:
 		for way: float in [-1.0, 1.0]:
-			_street_lamp(gate + front * (12.0 + n * 13.0) + side * way * 4.4, -side * way)
-	for i in 24:
-		var angle := i * TAU / 24 + _hash(i, 1) * 0.12
-		var out := Vector3(cos(angle), 0, sin(angle))
-		if out.dot(front) < 0.97:
-			_block(extent / 2 + out * (extent.length() / 2 + 22.0 + 16.0 * _hash(i, 2)), i)
-		if i % 2 == 0 and out.dot(front) < 0.9:
-			_tree(extent / 2 + out.rotated(Vector3.UP, 0.13) * (extent.length() / 2 + 9.0 + 5.0 * _hash(i, 4)), 0.7 + 0.4 * _hash(i, 3), LEAF.darkened(0.2))
+			_street_lamp(gate + front * 9.0 + side * way * 4.4, -side * way)
 
 
 func _car(at: Vector3, front: Vector3, paint: Color) -> void:
@@ -624,17 +602,3 @@ func _street_lamp(at: Vector3, over: Vector3) -> void:
 	Shapes.cylinder(_map, 0.1, 6.0, at + Vector3.UP * 3.0, DARK)
 	Shapes.box(_map, over.abs() * 1.6 + Vector3(0.1, 0.1, 0.1), at + over * 0.7 + Vector3.UP * 6.0, DARK)
 	Shapes.box(_map, Vector3(0.5, 0.1, 0.5), at + over * 1.4 + Vector3.UP * 5.92, _glow(LAMP))
-
-
-func _block(at: Vector3, i: int) -> void:
-	var node := Node3D.new()
-	node.position = at
-	node.rotation.y = roundi(_hash(i, 6) * 4) * PI / 2
-	_map.add_child(node)
-	var size := Vector3(8.0 + 6.0 * _hash(i, 7), 7.0 + 15.0 * _hash(i, 8), 8.0 + 4.0 * _hash(i, 9))
-	Shapes.box(node, size, Vector3.UP * size.y / 2, (_palette.brick as Color).darkened(0.45 + 0.2 * _hash(i, 10)))
-	Shapes.box(node, Vector3(2.4, 1.6, 2.4), Vector3(size.x * 0.2, size.y + 0.8, 0), DARK)
-	for n in 5:
-		for face: float in [-1.0, 1.0]:
-			var spot := Vector3((_hash(i, n * 3 + 20) - 0.5) * (size.x - 2.0), 2.0 + floorf(_hash(i, n * 5 + 40) * (size.y - 4.0) / 3.0) * 3.0, face * (size.z / 2 + 0.02))
-			Shapes.box(node, Vector3(1.1, 1.3, 0.06), spot, _glow(Color(0.5, 0.36, 0.16)) if n == 0 else GLASS.darkened(0.3))

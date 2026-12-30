@@ -20,3 +20,5 @@ const FLOORS := 64
 const OWN_VIEW := 2
 ## Your own body, which only mirrors show.
 const REFLECTION := 4
+## The fog at the edge of a map, which reflections must leave out.
+const FOG := 8

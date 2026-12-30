@@ -20,18 +20,30 @@ const BED_BAY_DEPTH := 2
 ## wide enough to walk round what is parked in one.
 const PARKING := 3
 const AMBULANCE := Vector2i(2, 4)
-## What may stand in each kind of room, as [kind, length in cells].
-const PROPS := {
-	&"bay": [[&"barrier", 2], [&"gurney", 2], [&"cartons", 1]],
-	&"garden": [[&"bench", 2], [&"planter", 1], [&"planter", 1], [&"statue", 1]],
-	&"corridor": [[&"gurney", 2], [&"gurney", 2], [&"trolley", 1], [&"wheelchair", 1]],
-	&"open_ward": [[&"trolley", 1], [&"wheelchair", 1], [&"drip", 1], [&"locker", 1]],
-	&"ward": [[&"bed", 2], [&"bed", 2], [&"screen", 2], [&"locker", 1], [&"drip", 1]],
-	&"theatre": [[&"operating_table", 2], [&"trolley", 1], [&"monitor", 1], [&"gurney", 2]],
-	&"morgue": [[&"slab", 2], [&"drawers", 2], [&"trolley", 1]],
-	&"laboratory": [[&"lab_bench", 2], [&"fridge", 1], [&"monitor", 1], [&"cartons", 1]],
-	&"reception": [[&"desk", 2], [&"chairs", 2], [&"vending", 1], [&"planter", 1]],
-	&"pharmacy": [[&"shelves", 2], [&"shelves", 2], [&"cartons", 1], [&"fridge", 1]],
+## What stands in each kind of room: see MapPlan.sets_for.
+const SETS := {
+	&"bay": {may = [[[&"gas_cage", 1], [&"bins", 2]], [[&"gurney", 2], [&"gurney", 2]], [[&"gurney", 2]], [[&"bench", 2]], [[&"bins", 2]], [[&"barrier", 2]], [[&"cartons", 1]]]},
+	&"garden": {loose = [[&"statue", 1, 1], [&"planter", 1, 1]],
+		may = [[[&"planter", 1], [&"bench", 2], [&"planter", 1]], [[&"bench", 2]], [[&"bench", 2], [&"planter", 1]], [[&"planter", 1]]]},
+	&"corridor": {may = [[[&"gurney", 2]], [[&"chairs", 2], [&"cooler", 1]], [[&"linen", 1]], [[&"wheelchair", 1]], [[&"chairs", 2]], [[&"trolley", 1]]]},
+	&"open_ward": {loose = [[&"trolley", 1, 1]],
+		may = [[[&"office", 2], [&"linen", 1]], [[&"wash", 1], [&"linen", 1]], [[&"locker", 1], [&"locker", 1]], [[&"wheelchair", 1]]]},
+	&"ward": {must = [[[[&"ward_bed", 1, 2], [&"ward_bed", 1, 2], [&"ward_bed", 1, 2]], [[&"ward_bed", 1, 2], [&"ward_bed", 1, 2]], [[&"ward_bed", 1, 2]], [[&"bed", 2]]]],
+		may = [[[&"wash", 1], [&"linen", 1]], [[&"wash", 1]], [[&"visitor", 1]], [[&"ward_bed", 1, 2]], [[&"locker", 1], [&"locker", 1]], [[&"wheelchair", 1]], [[&"office", 2]]]},
+	&"theatre": {middle = [[&"operating_table", 2, 1]],
+		must = [[[[&"scrub", 2], [&"cabinet", 1]], [[&"cabinet", 1], [&"wash", 1]], [[&"cabinet", 1]]]],
+		may = [[[&"monitor", 1], [&"anaesthetic", 1]], [[&"trolley", 1]], [[&"cabinet", 1], [&"cabinet", 1]], [[&"scrub", 2]], [[&"gurney", 2]]]},
+	&"morgue": {middle = [[&"slab", 2, 1]],
+		must = [[[[&"drawers", 2], [&"drawers", 2]], [[&"drawers", 2]], [[&"cabinet", 1]]]],
+		may = [[[&"wash", 1], [&"cabinet", 1]], [[&"office", 2]], [[&"gurney", 2]], [[&"trolley", 1]]]},
+	&"laboratory": {middle = [[&"lab_bench", 2, 1]],
+		must = [[[[&"lab_side", 2], [&"wash", 1]], [[&"lab_side", 2]], [[&"wash", 1], [&"fridge", 1]], [[&"fridge", 1]]]],
+		may = [[[&"fume", 1], [&"fridge", 1]], [[&"office", 2]], [[&"lab_side", 2]], [[&"cabinet", 1]], [[&"cartons", 1]]]},
+	&"reception": {must = [[[[&"front_desk", 3, 2]], [[&"small_front_desk", 2, 2]], [[&"office", 2]]]],
+		may = [[[&"chairs", 2], [&"planter", 1]], [[&"chairs", 2]], [[&"vending", 1], [&"cooler", 1]], [[&"vending", 1]], [[&"leaflets", 1]]]},
+	&"pharmacy": {middle = [[&"aisle", 2, 1]],
+		must = [[[[&"shelves", 2], [&"shelves", 2]], [[&"shelves", 2]], [[&"cabinet", 1]]]],
+		may = [[[&"dispensary", 2], [&"fridge", 1]], [[&"dispensary", 2]], [[&"cabinet", 1], [&"fridge", 1]], [[&"cartons", 1]], [[&"shelves", 2]]]},
 }
 ## What the plans here place themselves, as [kind, cells across, cells deep].
 const FIXTURES := [[&"cave_in", 1, 1], [&"rubble", 1, 1], [&"ambulance", 4, 2]]
@@ -49,8 +61,8 @@ func open_kinds() -> Array:
 	return [&"bay", &"garden"]
 
 
-func props_for(kind: StringName) -> Array:
-	return PROPS[kind]
+func sets_for(kind: StringName) -> Dictionary:
+	return SETS[kind]
 
 
 ## The bay's lamp stands between two parking spaces instead of in the middle.
@@ -191,11 +203,6 @@ func _furnish(room: int) -> void:
 			_park(room)
 		&"open_ward":
 			_add_bed_bays(room)
-		&"ward":
-			_add_nook(room, MapLayout.Edge.HEDGE)
-		&"theatre", &"morgue", &"laboratory", &"pharmacy", &"reception":
-			if _rng.chance(0.6):
-				_add_nook(room)
 
 
 ## An ambulance in the first parking space, and a lamp on the line beside it.
@@ -207,16 +214,16 @@ func _park(room: int) -> void:
 	_place_square(&"lamp", Rect2i(corner + Vector2i(AMBULANCE.x, 0), Vector2i.ONE))
 
 
-## Bays along both long walls, with a bed in some, and a broken line of curtains
+## Bays along both long walls, with a bed against the curtain in most, and a broken line of curtains
 ## down the middle. The corners at the back are kept clear, for stairs.
 func _add_bed_bays(room: int) -> void:
 	var rect := _layout.rooms[room]
 	for is_far: bool in [false, true]:
 		for at in range(BED_BAY, rect.size.x - (1 if is_far else 2), BED_BAY):
 			_jut(room, 0, at, is_far, BED_BAY_DEPTH, MapLayout.Edge.HEDGE)
-			if _rng.chance(0.5) and (is_far or at > BED_BAY):
+			if _rng.chance(0.75) and (is_far or at > BED_BAY):
 				var top := rect.end.y - BED_BAY_DEPTH if is_far else rect.position.y
-				_place_square(&"bed", Rect2i(rect.position.x + at - 2, top, 1, BED_BAY_DEPTH))
+				_place_square(&"ward_bed", Rect2i(rect.position.x + at - 1, top, 1, BED_BAY_DEPTH), Vector2i.DOWN if is_far else Vector2i.UP)
 	var row := rect.position.y + rect.size.y / 2
 	var x := rect.position.x + _rng.randi_range(2, 3)
 	while x + 2 < rect.end.x:

@@ -131,8 +131,10 @@ func test_a_crowd_upstairs_leaves_those_below_alone() -> void:
 		game.state.windows[i] = 0
 		var at := MapLayout.edge_center(game.layout.windows[i].edge)
 		assert_eq(game.frame_at(at), i)
-		assert_eq(game.frame_at(at + Vector3.UP * MapLayout.STOREY), -1)
-		assert_eq(game.window_near(at + Vector3.UP * MapLayout.STOREY), -1)
+		assert_eq(game.window_near(at), i)
+		var other := at + Vector3.UP * (-MapLayout.STOREY if at.y > 0.0 else MapLayout.STOREY)
+		assert_ne(game.frame_at(other), i)
+		assert_ne(game.window_near(other), i)
 
 
 ## The host must not believe a peer who reaches through the floor.
@@ -219,3 +221,31 @@ func test_blows_do_not_go_through_floors() -> void:
 			game.swing()
 			assert_eq(zombie.hp < 1000.0, case[2], "seed %d, from %.1f to %.1f" % [map_seed, case[0].y, case[1].y])
 			game._kill_zombie.rpc(zombie.zombie_id)
+
+
+## Two surfaces at one height flicker through each other, as walls upstairs once did
+## through the ceilings below them.
+func test_nothing_flickers_through_a_ceiling() -> void:
+	for map_seed in 12:
+		var builder := MapBuilder.new()
+		add_child(builder)
+		builder.setup(GameState.new(MapGenerator.generate(map_seed)))
+		var others: Array[AABB] = []
+		var ceilings: Array[AABB] = []
+		for mesh: MeshInstance3D in builder.find_children("*", "MeshInstance3D", true, false):
+			var box := mesh.global_transform * mesh.mesh.get_aabb()
+			if mesh.mesh is not BoxMesh or absf(box.position.y - MapBuilder.HEIGHT) > 0.15:
+				continue
+			if box.size.y <= 0.2 and minf(box.size.x, box.size.z) > 1.0:
+				ceilings.append(box)
+			else:
+				others.append(box)
+		assert_gt(ceilings.size(), 3)
+		var bad := 0
+		for ceiling in ceilings:
+			for box in others:
+				var shared := Rect2(ceiling.position.x, ceiling.position.z, ceiling.size.x, ceiling.size.z).intersection(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
+				if absf(ceiling.position.y - box.position.y) < 0.005 and shared.get_area() > 0.005:
+					bad += 1
+		assert_eq(bad, 0, "seed %d" % map_seed)
+		builder.free()

@@ -45,6 +45,7 @@ var _pad_reach := 0.0
 
 func _init(map: MapBuilder, layout: MapLayout) -> void:
 	super(map, layout, PALETTES)
+	_furniture = StationFurniture.new(self, map, layout)
 
 
 # --- Rooms ---
@@ -213,6 +214,53 @@ func door(node: Node3D, width: float, height: float) -> void:
 		Shapes.cylinder(node, 0.09, 0.09, hub, DARK).rotation.x = PI / 2
 
 
+## Snow blown up against the hut, as high as the window.
+func way_up(node: Node3D) -> void:
+	const HALF := 2.1
+	const ACROSS := 14
+	const ALONG := 22
+	const LONG := 6.4
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(0)
+	for j in ALONG + 1:
+		for i in ACROSS + 1:
+			var x := HALF * (2.0 * i / ACROSS - 1.0)
+			var out := 0.06 + LONG * j / ALONG
+			# Flat along the middle, where feet go, then rounded off to both sides.
+			var height := (slope_at(out) + MapLayout.STOREY + 0.05) * (1.0 - smoothstep(0.42, HALF, absf(x)))
+			var ripple := 0.09 * sin(out * 2.3 + x * 1.7) * smoothstep(0.4, 0.9, absf(x)) * minf(height, 1.0)
+			tool.add_vertex(Vector3(x, height + ripple - MapLayout.STOREY - (0.12 if i in [0, ACROSS] or j == ALONG else 0.0), out))
+	for j in ALONG:
+		for i in ACROSS:
+			var a := j * (ACROSS + 1) + i
+			for corner: int in [a, a + 1, a + ACROSS + 1, a + 1, a + ACROSS + 2, a + ACROSS + 1]:
+				tool.add_index(corner)
+	tool.generate_normals()
+	tool.set_material(_ground(SNOW))
+	var drift := MeshInstance3D.new()
+	drift.mesh = tool.commit()
+	node.add_child(drift)
+	# Trodden by those who came before.
+	for n in 9:
+		var out := 0.9 + n * 0.5
+		var mark := Shapes.box(node, Vector3(0.15, 0.02, 0.3), Vector3(0.14 if n % 2 == 0 else -0.14, slope_at(out) + 0.05, out), SNOW.darkened(0.35))
+		if out > 1.0:
+			mark.rotation.x = atan2(MapLayout.STOREY, 4.2)
+
+
+func _has_portholes() -> bool:
+	return true
+
+
+func _lower_pane(kind: StringName) -> Vector3:
+	return Vector3(0.44, 0.44, 1.4) if kind == &"wreck" else Vector3(0.62, 0.62, 1.35)
+
+
+func _pane_chance(kind: StringName) -> float:
+	return 0.85 if kind == &"wreck" else 0.4
+
+
 func _build_roof(building: Dictionary) -> void:
 	_add_roof(building.kind, building.rect, true)
 	for wing: Rect2i in building.wings:
@@ -257,10 +305,6 @@ func _dress_wreck(node: Node3D, length: float, width: float, rise: float) -> voi
 	Shapes.box(node, Vector3(1.4, 0.12, 6.0), Vector3(tail * (length / 2 - 0.9), rise * 0.75, 0), HULL.darkened(0.1))
 	for side: float in [-1.0, 1.0]:
 		Shapes.box(node, Vector3(length, 0.18, 0.04), Vector3(0, -0.3, side * (width / 2 - 0.05)), ORANGE)
-		# Windows, above the doors and right through the wall.
-		var count := floori(length / 1.5)
-		for n in count:
-			Shapes.box(node, Vector3(0.42, 0.28, 0.3), Vector3(length * ((n + 0.5) / count - 0.5), -0.72, side * (width / 2 - 0.12)), DARK)
 		# One wing still points up. The other sags, but stays above head height.
 		var wing := Shapes.box(node, Vector3(2.6, 0.18, 5.0), Vector3(-tail * length * 0.12, 0.45, side * (width / 2 + 2.3)), HULL.darkened(0.08))
 		wing.rotation.x = -0.16 if side > 0 else 0.05
@@ -302,6 +346,9 @@ func _face(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3) 
 # --- Props ---
 
 func prop(node: Node3D, kind: StringName) -> Vector3:
+	var space := _furniture.build(node, kind)
+	if space != Vector3.ZERO:
+		return space
 	match kind:
 		&"lamp":
 			Shapes.cylinder(node, 0.09, 4.2, Vector3(0, 2.1, 0), DARK)
@@ -317,13 +364,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 		&"stack", &"stack_lamp":
 			_stack(node, kind == &"stack_lamp")
 			return Vector3(2.98, 4.0, 1.48)
-		&"seats":
-			for z: float in [-0.3, 0.3]:
-				Shapes.box(node, Vector3(0.55, 0.14, 0.52), Vector3(0, 0.45, z), Color(0.2, 0.27, 0.4))
-				Shapes.box(node, Vector3(0.14, 0.8, 0.52), Vector3(-0.3, 0.8, z), Color(0.2, 0.27, 0.4))
-				Shapes.box(node, Vector3(0.16, 0.2, 0.36), Vector3(-0.31, 1.15, z), SNOW.darkened(0.15))
-			Shapes.box(node, Vector3(0.5, 0.38, 0.9), Vector3(0, 0.19, 0), DARK)
-			return Vector3(0.85, 1.25, 1.15)
 		&"engine":
 			Shapes.cylinder(node, 0.6, 2.0, Vector3(0, 0.55, 0), HULL).rotation.z = PI / 2
 			Shapes.cylinder(node, 0.62, 0.2, Vector3(0.95, 0.55, 0), ORANGE).rotation.z = PI / 2
@@ -369,32 +409,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 				Shapes.box(node, Vector3(0.16, 0.5, 1.0), Vector3(x, 0.25, 0), DARK)
 			Shapes.cylinder(node, 0.1, 0.2, Vector3(0.3, 1.48, 0), DARK)
 			return Vector3(2.5, 1.5, 1.15)
-		&"container":
-			Shapes.box(node, Vector3(2.8, 1.85, 1.3), Vector3(0, 0.98, 0), Patterns.material(&"corrugated", Color(0.22, 0.38, 0.5)))
-			for x: float in [-1.4, 1.4]:
-				for z: float in [-0.65, 0.65]:
-					Shapes.box(node, Vector3(0.1, 1.95, 0.1), Vector3(x, 0.98, z), Color(0.16, 0.28, 0.38))
-			Shapes.box(node, Vector3(2.75, 0.1, 1.25), Vector3(0, 1.95, 0), SNOW)
-			return Vector3(2.92, 2.0, 1.42)
-		&"suits":
-			Shapes.box(node, Vector3(1.1, 0.06, 0.5), Vector3(0, 1.85, 0), METAL)
-			for x: float in [-0.52, 0.52]:
-				Shapes.box(node, Vector3(0.06, 1.85, 0.4), Vector3(x, 0.93, 0), METAL)
-			for n in 3:
-				var x := (n - 1) * 0.32
-				var cloth: Color = [ORANGE, Color(0.7, 0.12, 0.1), ORANGE.darkened(0.15)][n]
-				Shapes.box(node, Vector3(0.26, 0.7, 0.34), Vector3(x, 1.38, 0), cloth)
-				Shapes.box(node, Vector3(0.22, 0.6, 0.24), Vector3(x, 0.75, 0), cloth.darkened(0.3))
-				Shapes.box(node, Vector3(0.24, 0.16, 0.38), Vector3(x, 0.1, 0), DARK)
-			return Vector3(1.15, 1.9, 0.55)
-		&"bunk":
-			for y: float in [0.4, 1.3]:
-				Shapes.box(node, Vector3(2.2, 0.08, 0.95), Vector3(0, y, 0), METAL.darkened(0.2))
-				Shapes.box(node, Vector3(2.1, 0.14, 0.88), Vector3(0, y + 0.11, 0), Color(0.6, 0.6, 0.56))
-				Shapes.box(node, Vector3(1.3, 0.05, 0.94), Vector3(0.35, y + 0.2, 0), Color(0.22, 0.3, 0.42) if y < 1.0 else Color(0.42, 0.2, 0.16))
-				Shapes.box(node, Vector3(0.36, 0.12, 0.6), Vector3(-0.8, y + 0.24, 0), SNOW)
-			_legs(node, Vector3(2.2, 1.75, 0.95), 0.07, METAL.darkened(0.35))
-			return Vector3(2.3, 1.75, 1.05)
 		&"heater":
 			Shapes.cylinder(node, 0.38, 1.0, Vector3(0, 0.62, 0), DARK)
 			Shapes.box(node, Vector3(0.3, 0.24, 0.78), Vector3(0, 0.55, 0), _glow(Color(1.0, 0.35, 0.1)))
@@ -402,56 +416,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			Shapes.cylinder(node, 0.09, HEIGHT - 1.1, Vector3(0, HEIGHT / 2 + 0.55, 0), DARK.lightened(0.1))
 			Shapes.box(node, Vector3(0.9, 0.08, 0.9), Vector3(0, 0.05, 0), METAL.darkened(0.3))
 			return Vector3(0.9, 1.15, 0.9)
-		&"table":
-			Shapes.box(node, Vector3(2.2, 0.07, 0.8), Vector3(0, 0.8, 0), Patterns.material(&"floorboards", Color(0.55, 0.42, 0.28)))
-			_legs(node, Vector3(2.0, 0.8, 0.65), 0.07, METAL.darkened(0.3))
-			for z: float in [-0.55, 0.55]:
-				Shapes.box(node, Vector3(2.0, 0.06, 0.24), Vector3(0, 0.46, z), Patterns.material(&"floorboards", Color(0.5, 0.38, 0.26)))
-				for x: float in [-0.8, 0.8]:
-					Shapes.box(node, Vector3(0.07, 0.44, 0.2), Vector3(x, 0.22, z), METAL.darkened(0.3))
-			for x: float in [-0.7, 0.1, 0.65]:
-				Shapes.cylinder(node, 0.05, 0.1, Vector3(x, 0.89, 0.12 * signf(x)), Color(0.65, 0.2, 0.15))
-			return Vector3(2.25, 0.9, 1.35)
-		&"stores":
-			for y: float in [0.15, 0.65, 1.15, 1.65]:
-				Shapes.box(node, Vector3(2.4, 0.05, 0.6), Vector3(0, y, 0), METAL)
-				for n in 9:
-					Shapes.cylinder(node, 0.1, 0.22, Vector3((n - 4) * 0.25, y + 0.14, 0.1 * (n % 2)), [Color(0.6, 0.18, 0.14), Color(0.7, 0.58, 0.25), Color(0.25, 0.42, 0.3)][int(_hash(n, roundi(y * 20)) * 3)])
-			_legs(node, Vector3(2.35, 1.95, 0.55), 0.05, METAL.darkened(0.3))
-			return Vector3(2.45, 1.95, 0.65)
-		&"bench":
-			Shapes.box(node, Vector3(2.4, 0.07, 0.9), Vector3(0, 0.88, 0), SNOW.darkened(0.2))
-			_legs(node, Vector3(2.2, 0.88, 0.75), 0.07, METAL.darkened(0.3))
-			Shapes.box(node, Vector3(0.7, 0.5, 0.7), Vector3(-0.75, 0.6, 0), METAL)
-			Shapes.box(node, Vector3(0.46, 0.34, 0.06), Vector3(0.1, 1.12, 0), DARK)
-			Shapes.box(node, Vector3(0.4, 0.27, 0.07), Vector3(0.1, 1.13, 0), _glow(Color(0.1, 0.35, 0.45)))
-			Shapes.box(node, Vector3(0.34, 0.03, 0.25), Vector3(0.75, 0.93, 0.1), Color(0.8, 0.78, 0.66)).rotation.y = 0.4
-			return Vector3(2.45, 1.0, 0.95)
-		&"ice_cores":
-			_legs(node, Vector3(2.4, 1.5, 0.7), 0.07, METAL.darkened(0.3))
-			for row in 3:
-				Shapes.box(node, Vector3(2.45, 0.05, 0.75), Vector3(0, 0.3 + row * 0.45, 0), METAL)
-				for n in 3:
-					Shapes.cylinder(node, 0.1, 2.3, Vector3(0, 0.43 + row * 0.45, (n - 1) * 0.23), Color(0.55, 0.78, 0.9).darkened(0.12 * ((n + row) % 3))).rotation.z = PI / 2
-			return Vector3(2.5, 1.5, 0.8)
-		&"specimen":
-			# Something the drill brought up.
-			Shapes.cylinder(node, 0.5, 0.35, Vector3(0, 0.18, 0), DARK)
-			Shapes.cylinder(node, 0.5, 0.2, Vector3(0, 2.0, 0), DARK)
-			Shapes.cylinder(node, 0.42, 1.55, Vector3(0, 1.12, 0), _tank())
-			var body := Shapes.ball(node, 0.2, Vector3(0.02, 1.15, 0), Color(0.12, 0.22, 0.14))
-			body.scale = Vector3(1, 2.1, 0.8)
-			Shapes.ball(node, 0.15, Vector3(-0.02, 1.62, 0.02), Color(0.12, 0.22, 0.14))
-			return Vector3(1.0, 2.1, 1.0)
-		&"console":
-			Shapes.box(node, Vector3(2.5, 0.85, 0.8), Vector3(0, 0.43, 0), OLIVE.darkened(0.2))
-			Shapes.box(node, Vector3(2.5, 0.8, 0.4), Vector3(0, 1.25, 0), OLIVE)
-			for side: float in [-1.0, 1.0]:
-				for n in 3:
-					Shapes.cylinder(node, 0.16, 0.03, Vector3((n - 1) * 0.8, 1.38, side * 0.21), _glow([Color(0.15, 0.55, 0.25), Color(0.6, 0.4, 0.1), Color(0.15, 0.55, 0.25)][n])).rotation.x = PI / 2
-				for n in 9:
-					Shapes.box(node, Vector3(0.06, 0.06, 0.05), Vector3((n - 4) * 0.26, 1.02, side * 0.21), _glow(Color(0.8, 0.15, 0.1)) if n % 4 == 0 else METAL)
-			return Vector3(2.55, 1.65, 0.85)
 		&"server":
 			Shapes.box(node, Vector3(0.9, 1.95, 0.8), Vector3(0, 0.98, 0), DARK)
 			for z: float in [-0.41, 0.41]:
@@ -559,17 +523,15 @@ func _build_land() -> void:
 	if _palette.aurora:
 		_build_aurora(middle)
 	var reach := extent.length() / 2
-	for i in 34:
-		var angle := i * TAU / 34 + _hash(i, 1) * 0.12
+	for i in 18:
+		var angle := i * TAU / 18 + _hash(i, 1) * 0.12
 		var out := Vector3(cos(angle), 0, sin(angle))
-		var drift := Shapes.ball(_map, 1.0, middle + out * (reach + 4.0 + 22.0 * _hash(i, 2)), _ground(_palette.ground))
+		var drift := Shapes.ball(_map, 1.0, middle + out * (reach + 2.0 + 4.0 * _hash(i, 2)), _ground(_palette.ground))
 		drift.scale = Vector3(3.0 + 4.0 * _hash(i, 3), 0.5 + 0.9 * _hash(i, 4), 2.0 + 3.0 * _hash(i, 5))
 		drift.rotation.y = 0.6
-		if i % 2 == 0:
-			_mountain(middle + out * (reach + 48.0 + 14.0 * _hash(i, 6)), i)
 	var gate := middle + front * (absf(extent.dot(front)) / 2)
 	# Flags mark the way out, for when nothing else can be seen.
-	for n in 6:
+	for n in 3:
 		for way: float in [-1.0, 1.0]:
 			var at := gate + front * (1.0 + n * 5.0) + side * way * 3.0
 			Shapes.cylinder(_map, 0.04, 2.0, at + Vector3.UP, DARK)
@@ -626,6 +588,8 @@ func _build_aurora(middle: Vector3) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true
 	mat.disable_fog = true
+	# Behind the fog at the edge of the map.
+	mat.render_priority = -110
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var toward := atan2(_layout.front.y, _layout.front.x)
@@ -646,14 +610,6 @@ func _build_aurora(middle: Vector3) -> void:
 	lights.mesh = tool.commit()
 	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_map.add_child(lights)
-
-
-func _mountain(at: Vector3, i: int) -> void:
-	var height := 14.0 + 16.0 * _hash(i, 7)
-	var radius := 12.0 + 8.0 * _hash(i, 8)
-	var rock: Color = (_palette.horizon as Color).lerp(Color(0.2, 0.22, 0.27), 0.5)
-	Shapes.cylinder(_map, radius, height, at + Vector3.UP * (height / 2 - 1.0), rock, 0.0)
-	Shapes.cylinder(_map, radius * 0.52, height * 0.51, at + Vector3.UP * (height * 0.745 - 0.95), _palette.ground, 0.0)
 
 
 func _mast(at: Vector3) -> void:

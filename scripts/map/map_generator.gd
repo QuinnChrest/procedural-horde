@@ -4,11 +4,12 @@ extends RefCounted
 ## functions (randi, Array.shuffle, pick_random) would make peers disagree.
 ##
 ## A theme supplies the floor plan and says what stands in each room. The walls,
-## doors, windows and stations are added here, the same way for every theme.
+## doors, windows and stations are added here, the same way for every theme. Then
+## Furnisher furnishes the rooms.
 
 ## Raise this whenever a change here alters the maps. It feeds the daily seed and
 ## separates leaderboards, and the golden test in test_map.gd will remind you.
-const VERSION := 8
+const VERSION := 11
 
 ## The kinds of map there are. Each needs a plan here and a look in MapBuilder.
 const THEMES: Array[StringName] = [&"farm", &"hospital", &"station"]
@@ -20,6 +21,8 @@ const MAX_ROOMS := 10
 const EXTRA_DOOR_CHANCE := 0.45
 const FREE_DOORWAY_CHANCE := 0.15
 const MAX_ATTEMPTS := 60
+## Windows upstairs, when there is room, so that nobody can hold out there by the stairs.
+const UPPER_WINDOWS := 2
 
 var _rng := MapRng.new()
 var _layout: MapLayout
@@ -71,7 +74,7 @@ func _try() -> bool:
 	if not _is_one_place(_links()) or not _add_storey():
 		return false
 	_add_walls()
-	return _choose_start() and _connect_rooms() and _add_windows() and _add_stations() and _add_props()
+	return _choose_start() and _connect_rooms() and _add_windows() and _add_stations() and Furnisher.new(_layout, _plan, _rng).furnish()
 
 
 ## True when there is a way between all rooms on the ground that needs no stairs.
@@ -390,6 +393,7 @@ func _window_spots(room_index: int) -> Array:
 
 func _add_windows() -> bool:
 	for i in _layout.rooms.size():
+		# Those upstairs come last.
 		if _is_above(i):
 			continue
 		var is_start := i == _layout.start_room
@@ -401,20 +405,93 @@ func _add_windows() -> bool:
 			if placed.size() == wanted:
 				break
 			var cell: Vector2i = spot[0]
-			var is_crowded := _is_near_opening(cell)
-			for other in placed:
-				if (cell - other).length_squared() < 9:
-					is_crowded = true
-			if is_crowded:
+			if _is_crowded(cell, placed):
 				continue
-			var outside: Vector2i = cell + spot[1]
-			var edge := MapLayout.edge_between(cell, outside)
-			_layout.edges[edge] = MapLayout.Edge.WINDOW
-			_layout.windows.append({edge = edge, inside = cell, outside = outside, room = i, spawn = cell + spot[1] * 3})
+			_add_window(i, spot)
 			placed.append(cell)
 		if is_start and placed.size() < 2:
 			return false
-	return true
+	_clear_spawns()
+	return _add_upper_windows()
+
+
+## In a corner between two buildings, nobody may dig out right in front of another window.
+func _clear_spawns() -> void:
+	for window in _layout.windows:
+		for steps: int in [3, 2, 1]:
+			window.spawn = window.inside + (window.outside - window.inside) * steps
+			if not _layout.windows.any(func(other: Dictionary) -> bool: return other != window and other.outside == window.spawn):
+				break
+
+
+func _is_crowded(cell: Vector2i, placed: Array[Vector2i]) -> bool:
+	return _is_near_opening(cell) or placed.any(func(other: Vector2i) -> bool: return (cell - other).length_squared() < 9)
+
+
+## Zombies always come out of the ground, below the window if it is upstairs.
+func _add_window(room: int, spot: Array) -> void:
+	var cell: Vector2i = spot[0]
+	var outside: Vector2i = cell + spot[1]
+	var edge := MapLayout.edge_between(cell, outside)
+	_layout.edges[edge] = MapLayout.Edge.WINDOW
+	var window := {edge = edge, inside = cell, outside = outside, room = room, spawn = cell + spot[1] * 3}
+	if MapLayout.is_upstairs(cell):
+		window.ramp = _ramp_cells(spot)
+		window.spawn = window.ramp[-1] + spot[1]
+	_layout.windows.append(window)
+
+
+## The ground under the way up to a window, from the wall out.
+func _ramp_cells(spot: Array) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for step in range(1, MapLayout.RAMP + 1):
+		cells.append(MapLayout.flat(spot[0]) + spot[1] * step)
+	return cells
+
+
+## Windows that zombies climb up to: one in each upper room if possible, or else both in
+## one, as the way between them is always free. False when there is no place for any.
+func _add_upper_windows() -> bool:
+	var placed: Array[Vector2i] = []
+	var spare := []
+	for room in _layout.rooms.size():
+		if not _is_above(room):
+			continue
+		var spots := _window_spots(room).filter(_can_be_climbed_to)
+		_rng.shuffle(spots)
+		var is_first := true
+		for spot: Array in spots:
+			if is_first and not _is_crowded(spot[0], placed) and _can_be_climbed_to(spot):
+				_add_window(room, spot)
+				placed.append(spot[0])
+				is_first = false
+			else:
+				spare.append([room, spot])
+	for other: Array in spare:
+		if placed.size() < UPPER_WINDOWS and not _is_crowded(other[1][0], placed) and _can_be_climbed_to(other[1]):
+			_add_window(other[0], other[1])
+			placed.append(other[1][0])
+	return not placed.is_empty()
+
+
+## True for a place upstairs over plain wall, with open ground below for a way up that
+## does not cut across the way to any other window.
+func _can_be_climbed_to(spot: Array) -> bool:
+	var below := MapLayout.flat(spot[0])
+	var aside := _along(spot[1])
+	var ramp := _ramp_cells(spot)
+	for cell: Vector2i in ramp + [ramp[-1] + spot[1]] as Array[Vector2i]:
+		for part: Vector2i in [cell - aside, cell, cell + aside]:
+			if _layout.room_at(part) != MapLayout.OUTSIDE or not _layout.in_bounds(part):
+				return false
+		for window in _layout.windows:
+			var way: Array = window.get("ramp", [])
+			for step in range(0 if way.is_empty() else way.size(), 3):
+				way = way + [MapLayout.flat(window.inside) + (window.outside - window.inside) * (step + 1)]
+			if way.any(func(other: Vector2i) -> bool: return maxi(absi(other.x - cell.x), absi(other.y - cell.y)) < 2):
+				return false
+	return _layout.kind_between(below, below + spot[1]) == MapLayout.Edge.WALL and not _is_near_stairs(spot[0]) \
+			and not _layout.blocked_cells().has(spot[0] - spot[1])
 
 
 ## Draws which guns this map has. Returns the ones for its walls, by how deep they go.
@@ -496,48 +573,3 @@ func _is_near_station(cell: Vector2i) -> bool:
 
 func _everything_reachable() -> bool:
 	return _layout.is_connected_without_stairs(_layout.blocked_cells())
-
-
-## Furniture, each piece with clear floor on every side so it can be circled.
-func _add_props() -> bool:
-	for i in _layout.rooms.size():
-		var room := _layout.rooms[i]
-		var kind := _layout.kinds[i]
-		var middle := _plan.centrepiece(kind)
-		if middle != &"" and not _place_prop(middle, [room.position + room.size / 2], i):
-			return false
-		for n in _rng.randi_range(1, maxi(2, room.get_area() / 16)):
-			var cells: Array[Vector2i] = [Vector2i(
-					_rng.randi_range(room.position.x + 1, room.end.x - 2),
-					_rng.randi_range(room.position.y + 1, room.end.y - 2))]
-			var prop: Array = _rng.pick(_plan.props_for(kind))
-			if prop[1] == 2:
-				cells.append(cells[0] + _rng.pick([Vector2i.RIGHT, Vector2i.DOWN]))
-			_place_prop(prop[0], cells, i)
-	return _everything_reachable()
-
-
-func _place_prop(kind: StringName, cells: Array[Vector2i], room: int) -> bool:
-	if not _has_clear_floor(cells, room):
-		return false
-	_layout.props.append({kind = kind, cells = cells})
-	return true
-
-
-func _has_clear_floor(cells: Array[Vector2i], room: int) -> bool:
-	var blocked := _layout.blocked_cells()
-	for cell in cells:
-		if _is_near_station(cell):
-			return false
-		for y in range(-1, 2):
-			for x in range(-1, 2):
-				var near := cell + Vector2i(x, y)
-				if _layout.room_at(near) != room or blocked.has(near):
-					return false
-				# Nor may a rail or an inner wall pass close by.
-				if (x < 1 and _layout.kind_between(near, near + Vector2i.RIGHT) != MapLayout.Edge.OPEN) \
-						or (y < 1 and _layout.kind_between(near, near + Vector2i.DOWN) != MapLayout.Edge.OPEN):
-					return false
-		if (cell - _layout.spawn_cell).length_squared() <= 2:
-			return false
-	return true

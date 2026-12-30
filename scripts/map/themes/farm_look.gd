@@ -29,11 +29,13 @@ const PITCH := {&"house": 0.4, &"barn": 0.5, &"stable": 0.34, &"coop": 0.3}
 ## The smallest part of a room, in cells, that has a lamp of its own.
 const LAMP_AREA := 12
 ## How far the fields run past the edge of the map, in cells.
-const FIELD := 11
+const PALE := Color(0.7, 0.55, 0.36)
+const FIELD := 7
 
 
 func _init(map: MapBuilder, layout: MapLayout) -> void:
 	super(map, layout, PALETTES)
+	_furniture = FarmFurniture.new(self, map, layout)
 
 
 # --- Rooms ---
@@ -54,7 +56,7 @@ func _build_part(i: int, room: Rect2i) -> void:
 			_plant_garden(room)
 		return
 	var hang := HEIGHT - 0.55
-	if kind in FarmPlan.BUILDINGS[&"house"]:
+	if kind in FarmPlan.HOUSE:
 		# Thick enough to hide the eaves where a wing's roof runs in over it.
 		_lay_ceiling(room, HEIGHT, 0.2, Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
 	else:
@@ -81,8 +83,8 @@ func _floor(kind: StringName) -> Material:
 			return Patterns.material(&"soil", Color(0.3, 0.23, 0.16))
 		&"garden":
 			return Patterns.material(&"soil", Color(0.26, 0.19, 0.14))
-		&"kitchen", &"parlour":
-			return Patterns.material(&"floorboards", Color(0.44, 0.3, 0.19) if kind == &"parlour" else Color(0.5, 0.41, 0.3))
+		&"kitchen", &"parlour", &"bedroom":
+			return Patterns.material(&"floorboards", Color(0.5, 0.41, 0.3) if kind == &"kitchen" else Color(0.44, 0.3, 0.19))
 		&"tack", &"shed":
 			return Patterns.material(&"floorboards", Color(0.36, 0.3, 0.24))
 	return Patterns.material(&"straw", STRAW.darkened(0.35))
@@ -99,7 +101,7 @@ func footing(kind: StringName) -> StringName:
 			return &"snow" if _palette.has("snowy") else &"grass"
 		&"yard", &"pen", &"garden", &"maze":
 			return &"dirt"
-		&"kitchen", &"parlour", &"tack", &"shed":
+		&"kitchen", &"parlour", &"bedroom", &"tack", &"shed":
 			return &"wood"
 	return &"straw"
 
@@ -125,6 +127,8 @@ func _inner_wall(kind: StringName) -> Material:
 			return Patterns.material(&"clapboard", Color(0.62, 0.66, 0.56))
 		&"parlour":
 			return Patterns.material(&"wallpaper", Color(0.6, 0.45, 0.38))
+		&"bedroom":
+			return Patterns.material(&"wallpaper", Color(0.46, 0.54, 0.55))
 	return Patterns.material(&"planks", PLANK)
 
 
@@ -175,6 +179,14 @@ func _siding(kind: StringName) -> Material:
 	return Patterns.material(&"planks", Color(0.5, 0.53, 0.5))
 
 
+func _lower_pane(kind: StringName) -> Vector3:
+	return Vector3(0.8, 0.8, 1.3) if kind == &"house" else Vector3(0.7, 0.5, 1.5)
+
+
+func _pane_chance(kind: StringName) -> float:
+	return 0.55 if kind == &"house" else 0.35
+
+
 func _build_roof(building: Dictionary) -> void:
 	var rect: Rect2i = building.rect
 	_add_roof(building.kind, rect, 0 if rect.size.x >= rect.size.y else 1, true)
@@ -217,7 +229,7 @@ func _add_roof(kind: StringName, rect: Rect2i, axis: int, is_main: bool) -> void
 			# The loft door everyone draws on a barn.
 			var face := side * (length / 2 + 0.09)
 			Shapes.box(node, Vector3(0.05, 1.5, 1.5), Vector3(face, rise * 0.36, 0), TRIM)
-			Shapes.box(node, Vector3(0.05, 1.26, 1.26), Vector3(face + side * 0.02, rise * 0.36, 0), Color(0.12, 0.09, 0.08))
+			Shapes.box(node, Vector3(0.05, 1.26, 1.26), Vector3(face + side * 0.02, rise * 0.36, 0), Patterns.material(&"planks", PLANK))
 			for tilt: float in [-1.0, 1.0]:
 				Shapes.box(node, Vector3(0.05, 0.12, 1.75), Vector3(face + side * 0.035, rise * 0.36, 0), TRIM).rotation.x = tilt * PI / 4
 	Shapes.box(node, Vector3(length + 0.38, 0.14, 0.3), Vector3(0, rise + 0.14, 0), TIMBER.darkened(0.3))
@@ -230,6 +242,9 @@ func _add_roof(kind: StringName, rect: Rect2i, axis: int, is_main: bool) -> void
 
 ## Fills node with the prop, and returns the size of the space it blocks.
 func prop(node: Node3D, kind: StringName) -> Vector3:
+	var space := _furniture.build(node, kind)
+	if space != Vector3.ZERO:
+		return space
 	match kind:
 		&"lamp":
 			Shapes.box(node, Vector3(0.18, 3.4, 0.18), Vector3(0, 1.7, 0), TIMBER)
@@ -316,33 +331,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 				var sack := Shapes.ball(node, 0.36, spot, Color(0.62, 0.52, 0.36))
 				sack.scale = Vector3(1, 0.62, 0.8)
 			return Vector3(1.2, 0.8, 1.2)
-		&"table":
-			Shapes.box(node, Vector3(2.0, 0.08, 1.0), Vector3(0, 0.8, 0), Patterns.material(&"floorboards", Color(0.5, 0.33, 0.2)))
-			for x: float in [-0.9, 0.9]:
-				for z: float in [-0.4, 0.4]:
-					Shapes.box(node, Vector3(0.09, 0.78, 0.09), Vector3(x, 0.39, z), TIMBER)
-			Shapes.cylinder(node, 0.14, 0.03, Vector3(-0.5, 0.86, 0.15), TRIM)
-			Shapes.cylinder(node, 0.05, 0.24, Vector3(0.45, 0.96, -0.1), Color(0.2, 0.3, 0.2))
-			return Vector3(2.1, 0.85, 1.1)
-		&"stove":
-			Shapes.box(node, Vector3(0.95, 0.95, 0.8), Vector3(0, 0.5, 0), Color(0.14, 0.14, 0.16))
-			Shapes.box(node, Vector3(0.45, 0.22, 0.03), Vector3(0, 0.45, 0.41), _glow(Color(1.0, 0.35, 0.1)))
-			_waver(_light(node, Vector3(0, 0.5, 0.55), 3.5, 0.7, Color(1.0, 0.45, 0.16)), 3)
-			Shapes.cylinder(node, 0.09, HEIGHT - 0.95, Vector3(0.2, HEIGHT / 2 + 0.47, -0.2), Color(0.1, 0.1, 0.11))
-			return Vector3(1.0, 1.0, 0.9)
-		&"cupboard":
-			Shapes.box(node, Vector3(1.15, 2.0, 0.65), Vector3(0, 1.0, 0), Patterns.material(&"planks", Color(0.4, 0.27, 0.17)))
-			for z: float in [-0.34, 0.34]:
-				for x: float in [-0.27, 0.27]:
-					Shapes.box(node, Vector3(0.46, 1.7, 0.03), Vector3(x, 1.0, z), Color(0.46, 0.32, 0.21))
-			return Vector3(1.2, 2.0, 0.75)
-		&"bed":
-			Shapes.box(node, Vector3(2.2, 0.3, 1.15), Vector3(0, 0.3, 0), TIMBER)
-			Shapes.box(node, Vector3(2.1, 0.22, 1.1), Vector3(0, 0.54, 0), Color(0.7, 0.68, 0.62))
-			Shapes.box(node, Vector3(1.4, 0.05, 1.18), Vector3(0.36, 0.66, 0), Color(0.34, 0.2, 0.24))
-			Shapes.box(node, Vector3(0.4, 0.14, 0.75), Vector3(-0.8, 0.7, 0), TRIM)
-			Shapes.box(node, Vector3(0.1, 1.2, 1.2), Vector3(-1.12, 0.6, 0), TIMBER)
-			return Vector3(2.35, 0.75, 1.2)
 		&"workbench":
 			Shapes.box(node, Vector3(2.3, 0.12, 0.95), Vector3(0, 0.9, 0), Patterns.material(&"floorboards", PLANK))
 			for x: float in [-1.0, 1.0]:
@@ -350,13 +338,6 @@ func prop(node: Node3D, kind: StringName) -> Vector3:
 			Shapes.box(node, Vector3(0.3, 0.18, 0.2), Vector3(-0.7, 1.05, 0.2), METAL.darkened(0.3))
 			Shapes.box(node, Vector3(0.6, 0.03, 0.14), Vector3(0.4, 0.98, -0.1), METAL).rotation.y = 0.5
 			return Vector3(2.35, 1.0, 1.0)
-		&"stall":
-			Shapes.box(node, Vector3(2.7, 1.1, 0.1), Vector3(0, 0.7, 0), Patterns.material(&"planks", PLANK.darkened(0.15)))
-			for x: float in [-1.35, 0.0, 1.35]:
-				Shapes.box(node, Vector3(0.16, 1.5, 0.16), Vector3(x, 0.75, 0), TIMBER)
-			for z: float in [-0.35, 0.35]:
-				Shapes.box(node, Vector3(2.4, 0.16, 0.5), Vector3(0, 0.08, z), _hay())
-			return Vector3(2.8, 1.35, 0.8)
 		&"nests":
 			for row in 2:
 				for n in 4:
@@ -453,6 +434,11 @@ func _plant_fields() -> void:
 		for y in range(-2, 3):
 			for x in range(-2, 3):
 				near[cell + Vector2i(x, y)] = true
+	# Flattened where a tree came down.
+	for window in _layout.windows:
+		for cell: Vector2i in window.get("ramp", []):
+			for aside in MapLayout.DIRS:
+				near[cell + aside] = true
 	var plants: Dictionary[StringName, Array] = {&"corn": [], &"wheat": [], &"pasture": []}
 	var area := Rect2i(Vector2i.ZERO, _layout.size)
 	var yard := Vector2(_layout.rooms[0].get_center())
@@ -540,6 +526,76 @@ func _blade(tool: SurfaceTool, turn: float, a: Vector3, b: Vector3, tip: Vector3
 		tool.add_vertex(point.rotated(Vector3.UP, turn))
 
 
+## A tree that a storm snapped and threw against the house. It lies on what is left of a
+## balcony, with its crown broken over the wall.
+func way_up(node: Node3D) -> void:
+	const BARK := Color(0.27, 0.21, 0.16)
+	var from := Vector3(0, slope_at(5.2) - 0.36, 5.45)
+	var to := Vector3(0, slope_at(1.0) - 0.3, 0.85)
+	_limb(node, from, to, 0.42, 0.3, BARK)
+	# Torn wood at the broken end, and the stump it came from.
+	for n in 6:
+		var turn := n * TAU / 6
+		var root := from + Vector3(cos(turn) * 0.24, sin(turn) * 0.2, 0)
+		_limb(node, root, root + Vector3(0, -0.12, 0.35 + 0.3 * _hash(n, 3)), 0.1, 0.01, PALE)
+	var stump := Vector3(1.35, -MapLayout.STOREY, 5.9)
+	_limb(node, stump, stump + Vector3(0, 0.75, 0), 0.52, 0.4, BARK)
+	for n in 6:
+		var turn := n * TAU / 6
+		var rim := stump + Vector3(cos(turn) * 0.26, 0.7, sin(turn) * 0.26)
+		_limb(node, rim, rim + Vector3(0, 0.2 + 0.45 * _hash(n, 5), 0), 0.12, 0.01, PALE)
+		_limb(node, stump + Vector3.UP * 0.2, stump + Vector3(cos(turn) * 0.95, -0.05, sin(turn) * 0.95), 0.14, 0.04, BARK)
+	# The balcony that caught it.
+	Shapes.box(node, Vector3(2.0, 0.1, 1.05), Vector3(0, -0.06, 0.62), TIMBER)
+	for x: float in [-0.92, 0.92]:
+		_limb(node, Vector3(x, -MapLayout.STOREY, 1.05), Vector3(x, -0.1, 1.05), 0.07, 0.07, _trim())
+		Shapes.box(node, Vector3(0.06, 0.06, 0.9), Vector3(x, 0.8, 0.6), _trim())
+		for z: float in [0.2, 0.6, 1.0]:
+			Shapes.box(node, Vector3(0.05, 0.8, 0.05), Vector3(x, 0.4, z), _trim())
+	# Knocked off the front.
+	Shapes.box(node, Vector3(1.3, 0.06, 0.06), Vector3(-1.1, 0.02 - MapLayout.STOREY, 1.9), _trim()).rotation.y = 0.5
+	var leaves := SurfaceTool.new()
+	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Boughs on both sides, clear of the way up the middle.
+	for n in 10:
+		var side := -1.0 if n % 2 == 0 else 1.0
+		var out := 0.9 + (n / 2) * 0.55
+		var root := Vector3(side * 0.2, slope_at(out) - 0.25, out)
+		var tip := root + Vector3(side * (1.0 + 0.7 * _hash(n, 7)), 0.5 + 0.9 * _hash(n, 8), -0.5 - 0.5 * _hash(n, 9))
+		tip.z = maxf(tip.z, 0.25)
+		_limb(node, root, tip, 0.09, 0.03, BARK)
+		for twig in 3:
+			var at := root.lerp(tip, 0.5 + twig * 0.22)
+			var end := at + Vector3(side * 0.35 * _hash(n, twig + 11), 0.45 * _hash(n, twig + 14) - 0.05, 0.5 * (_hash(n, twig + 17) - 0.4))
+			end.z = maxf(end.z, 0.2)
+			_limb(node, at, end, 0.03, 0.008, BARK)
+			for leaf in 16:
+				var turn := leaf * 2.4 + n
+				var spot := end + Vector3(cos(turn) * 0.18 * _hash(leaf, n), 0.18 * (_hash(leaf + 5, n + twig) - 0.5), sin(turn) * 0.18 * _hash(leaf + 9, n))
+				spot.z = maxf(spot.z, 0.22)
+				var way := Vector3(cos(turn), 0.5 * _hash(leaf, twig) - 0.35, sin(turn)) * 0.17
+				var broad := way.cross(Vector3.UP).normalized() * 0.055
+				for point: Vector3 in [spot, spot + way * 0.5 + broad, spot + way, spot, spot + way, spot + way * 0.5 - broad]:
+					leaves.set_normal(Vector3(0.3, 1, 0).rotated(Vector3.UP, turn).normalized())
+					leaves.add_vertex(point)
+	var foliage := StandardMaterial3D.new()
+	foliage.albedo_color = (_palette.crop as Color).lerp(BARK, 0.35)
+	foliage.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foliage.roughness = 1.0
+	leaves.set_material(foliage)
+	var crown := MeshInstance3D.new()
+	crown.mesh = leaves.commit()
+	node.add_child(crown)
+
+
+## A round piece of wood between two points, thinner at the far end.
+func _limb(node: Node3D, from: Vector3, to: Vector3, thick: float, thin: float, look: Color) -> void:
+	var limb := Shapes.cylinder(node, thick, from.distance_to(to), (from + to) / 2, look, thin)
+	var way := (to - from).normalized()
+	if way.dot(Vector3.UP) < 0.999:
+		limb.quaternion = Quaternion(Vector3.UP, way)
+
+
 ## Tall things beyond reach, to find your bearings by.
 func _build_landmarks() -> void:
 	var front := Vector3(_layout.front.x, 0, _layout.front.y)
@@ -557,10 +613,6 @@ func _build_landmarks() -> void:
 		_silo_at(gate + side * towards * 13.0, 1.0)
 		_silo_at(gate + side * towards * 17.5 + front * 1.5, 0.8)
 	_windpump(gate - side * towards * 14.0 + front * 3.0)
-	for i in 26:
-		var angle := i * TAU / 26 + _hash(i, 1) * 0.15
-		var out := Vector3(cos(angle), 0, sin(angle))
-		_tree(extent / 2 + out * (extent.length() / 2 + 12.0 + 14.0 * _hash(i, 2)), 0.8 + 0.7 * _hash(i, 3), _palette.ground.darkened(0.45))
 
 
 func _silo_at(at: Vector3, scale: float) -> void:
