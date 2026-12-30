@@ -34,6 +34,8 @@ const PIERCED := 0.75
 const HIT_TOLERANCE := 1.6
 
 var show_hud := true
+## Null when show_hud is off.
+var hud: Hud
 var config := {}
 var layout: MapLayout
 var state: GameState
@@ -91,7 +93,7 @@ func _ready() -> void:
 	add_child(sounds)
 	sounds.setup(self)
 	if show_hud:
-		var hud := Hud.new()
+		hud = Hud.new()
 		add_child(hud)
 		hud.setup(self)
 	if is_host():

@@ -1,40 +1,46 @@
 class_name MapPicker
-extends HBoxContainer
+extends VBoxContainer
 ## Chooses between the ranked map of the day and a custom one, by type and seed.
 
 signal changed
 
 var _daily: Button
 var _custom: Button
+var _options: Control
 var _theme: OptionButton
 var _seed: LineEdit
 
 
 func _init() -> void:
-	add_theme_constant_override(&"separation", 12)
+	add_theme_constant_override(&"separation", 8)
 	var group := ButtonGroup.new()
-	_daily = _choice("Today's map (leaderboards)", group)
-	_custom = _choice("Custom map (just for fun)", group)
+	_daily = _choice("Today's map", group)
+	_custom = _choice("Custom map\nJust for fun", group)
+	_options = HBoxContainer.new()
+	_options.add_theme_constant_override(&"separation", 8)
+	add_child(_options)
 	_theme = OptionButton.new()
 	_theme.add_item("Any type")
 	for theme in MapGenerator.THEMES:
 		_theme.add_item(String(theme).capitalize())
 	_theme.custom_minimum_size.x = 130
 	_theme.item_selected.connect(func(_index: int) -> void: changed.emit())
-	add_child(_theme)
-	_theme.hide()
+	_options.add_child(_theme)
 	_seed = LineEdit.new()
 	_seed.max_length = Seeds.MAX_LENGTH
-	_seed.placeholder_text = "Seed (leave empty for a random map)"
-	_seed.custom_minimum_size.x = 330
+	_seed.placeholder_text = "Seed, or empty for random"
+	_seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_seed.text_changed.connect(func(_text: String) -> void: changed.emit())
-	add_child(_seed)
-	_seed.hide()
+	_options.add_child(_seed)
+	_options.hide()
 	_daily.button_pressed = true
 	_custom.toggled.connect(func(is_on: bool) -> void:
-		_theme.visible = is_on
-		_seed.visible = is_on
+		_options.visible = is_on
 		changed.emit())
+
+
+func set_daily_title(title: String) -> void:
+	_daily.text = "Today's map: %s\nCounts for the leaderboards" % title
 
 
 func is_daily() -> bool:
@@ -74,6 +80,7 @@ func _choice(text: String, group: ButtonGroup) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.button_group = group
-	button.custom_minimum_size = Vector2(250, 46)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 64
 	add_child(button)
 	return button

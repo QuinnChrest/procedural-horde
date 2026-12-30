@@ -282,6 +282,7 @@ func test_the_pause_menu_fits_on_the_screen() -> void:
 	add_child(panel)
 	for is_solo: bool in [true, false]:
 		panel.open_pause(game, is_solo)
+		panel.show_view(RunPanel.View.SETTINGS)
 		for tab in panel._settings.get_tab_count():
 			panel._settings.current_tab = tab
 			await wait_process_frames(2)

@@ -28,7 +28,7 @@ They were cut, levelled and layered, and some were slowed down.
 | [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (submitted by qubodup) | `Fantozzi-footsteps.7z` | Footsteps |
 | [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) | Corsica_S (submitted by qubodup) | `corsica_s-walking_in_snow.7z` | Footsteps in snow |
 
-The game has no credits screen yet. Nothing here requires one, but it would be the place to thank these people.
+The credits screen thanks these people. Keep its list, in `scripts/ui/credits.gd`, the same as this table: a test checks.
 
 ### Engine
 
@@ -38,7 +38,7 @@ The game has no credits screen yet. Nothing here requires one, but it would be t
 | Open Sans, the font of all text in the game (built into Godot) | The Open Sans Project Authors | SIL OFL 1.1 |
 
 Godot itself contains other open-source work. If the game is ever given out as a built program, its licence
-notices must go with it: see [Godot's guide](https://docs.godotengine.org/en/stable/about/complying_with_licenses.html).
+notices must go with it. The Licences page behind the credits shows them. See [Godot's guide](https://docs.godotengine.org/en/stable/about/complying_with_licenses.html).
 
 ## Only used for development
 

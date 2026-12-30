@@ -11,6 +11,8 @@ var online := OnlineBoard.new()
 var port := PORT
 var menu: Menu
 var panel: RunPanel
+## The map behind the menu, or null during a run and where nothing is drawn.
+var backdrop: MenuBackdrop
 var game: GameMatch
 var _names: Dictionary[int, String] = {}
 ## What the host has chosen to play, shown in the lobby.
@@ -19,6 +21,7 @@ var _is_recorded := false
 var _bot := false
 var _results_shown := 0
 var _runs_begun := 0
+var _curtain := ColorRect.new()
 
 
 func _ready() -> void:
@@ -29,6 +32,9 @@ func _ready() -> void:
 	Controls.apply_saved()
 	var options := _dev_options()
 	_bot = _bot or options.has("bot")
+	# Test games keep the window they were given.
+	if not _bot:
+		DisplayMode.apply_saved()
 	if options.has("board"):
 		leaderboard = Leaderboard.new(options.board)
 	# Automatic players stay off the real leaderboards.
@@ -40,6 +46,7 @@ func _ready() -> void:
 	panel = RunPanel.new()
 	add_child(panel)
 	add_child(FpsCounter.new())
+	_add_curtain()
 	menu.solo_pressed.connect(_start_alone)
 	menu.picker.changed.connect(_on_map_changed)
 	menu.host_pressed.connect(host)
@@ -48,6 +55,9 @@ func _ready() -> void:
 	menu.leave_pressed.connect(leave)
 	menu.quit_pressed.connect(get_tree().quit)
 	menu.range_pressed.connect(start_range)
+	menu.page_turned.connect(func(is_inner: bool) -> void:
+		if backdrop != null:
+			backdrop.go_near(is_inner))
 	panel.resume_pressed.connect(_set_paused.bind(false))
 	panel.again_pressed.connect(func() -> void: start_run(game.config.daily, game.config.seed))
 	panel.new_map_pressed.connect(func() -> void: start_run(false, Seeds.with_theme(Seeds.random(), menu.picker.theme())))
@@ -57,7 +67,9 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(func() -> void: leave("Could not reach that address."))
 	multiplayer.server_disconnected.connect(func() -> void: leave("The host closed the game."))
 	menu.set_player_name(Settings.read("player", "name", ""))
-	menu.open(leaderboard, online)
+	if not _bot:
+		menu.set_address(Settings.read("player", "address", ""))
+	_open_menu()
 	_run_dev_options(options)
 
 
@@ -69,6 +81,57 @@ func _notification(what: int) -> void:
 func _process(_delta: float) -> void:
 	if game == null and menu.is_stale():
 		menu.refresh_day(leaderboard, online)
+		_show_backdrop()
+
+
+# --- The menu ---
+
+func _open_menu(message: String = "") -> void:
+	menu.open(leaderboard, online, message)
+	_show_backdrop()
+
+
+## Builds today's map behind the menu, after the menu itself is on screen.
+func _show_backdrop() -> void:
+	if DisplayServer.get_name() == "headless" or game != null:
+		return
+	if backdrop != null and backdrop.layout.map_seed == menu.layout.map_seed:
+		return
+	_drop_backdrop()
+	menu.cover()
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	# A run may have begun meanwhile, or another call may have been quicker.
+	if game == null and backdrop == null:
+		set_backdrop(menu.layout)
+
+
+func set_backdrop(layout: MapLayout) -> void:
+	_drop_backdrop()
+	backdrop = MenuBackdrop.create(layout)
+	add_child(backdrop)
+	backdrop.go_near(menu.page != Menu.Page.HOME)
+	menu.reveal()
+
+
+## Out of the tree at once: a run builds its own map in the same place.
+func _drop_backdrop() -> void:
+	if backdrop != null:
+		remove_child(backdrop)
+		backdrop.queue_free()
+		backdrop = null
+
+
+## Darkness that lifts as a run begins.
+func _add_curtain() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 15
+	add_child(layer)
+	_curtain.color = Color.BLACK
+	_curtain.modulate.a = 0.0
+	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_curtain)
 
 
 # --- Connection ---
@@ -93,7 +156,7 @@ func host() -> void:
 		peer.set_bind_ip("127.0.0.1")
 	var error := peer.create_server(port, MAX_PLAYERS - 1)
 	if error != OK:
-		menu.open(leaderboard, online, "Could not host on port %d. Is another game already hosting?" % port)
+		_open_menu("Could not host on port %d. Is another game already hosting?" % port)
 		return
 	multiplayer.multiplayer_peer = peer
 	_names = {1: menu.player_name()}
@@ -104,10 +167,10 @@ func join(address: String) -> void:
 	_save_name()
 	var peer := ENetMultiplayerPeer.new()
 	if address == "" or peer.create_client(address, port) != OK:
-		menu.open(leaderboard, online, "Enter the host's IP address.")
+		_open_menu("Enter the host's IP address.")
 		return
 	multiplayer.multiplayer_peer = peer
-	menu.show_lobby("Connecting to %s" % address, false)
+	menu.show_lobby({}, 0, "Connecting to %s..." % address, [], false)
 
 
 func leave(message: String = "") -> void:
@@ -119,10 +182,12 @@ func leave(message: String = "") -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_names = {}
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	menu.open(leaderboard, online, message)
+	_open_menu(message)
 
 
 func _on_connected() -> void:
+	if not _bot:
+		Settings.write("player", "address", menu.address())
 	_receive_hello.rpc_id(1, menu.player_name(), MapGenerator.VERSION)
 
 
@@ -166,12 +231,9 @@ func _on_map_changed() -> void:
 func _show_lobby() -> void:
 	if game != null:
 		return
-	var text := "Players (%d of %d)\n   %s\n" % [_names.size(), MAX_PLAYERS, "\n   ".join(_names.values())]
-	if multiplayer.is_server():
-		text += "\nFriends join with your IP address.\nThis PC: %s\n(UDP port %d)" % [", ".join(_local_addresses()), port]
-	else:
-		text += "\nMap: %s\n\nWaiting for the host to start" % _map_text
-	menu.show_lobby(text, multiplayer.is_server())
+	var is_host := multiplayer.is_server()
+	var text := "Friends join with one of these addresses:" if is_host else "%s\n\nWaiting for the host to start" % _map_text
+	menu.show_lobby(_names, multiplayer.get_unique_id(), text, _local_addresses() if is_host else [], is_host)
 
 
 func _local_addresses() -> Array:
@@ -208,6 +270,7 @@ func start_range() -> void:
 @rpc("authority", "call_local", "reliable")
 func _begin(config: Dictionary) -> void:
 	_close_game()
+	_drop_backdrop()
 	menu.hide()
 	panel.hide()
 	_is_recorded = false
@@ -218,6 +281,8 @@ func _begin(config: Dictionary) -> void:
 	game.setup(config)
 	game.finished.connect(_on_finished)
 	add_child(game)
+	_curtain.modulate.a = 1.0
+	create_tween().tween_property(_curtain, ^"modulate:a", 0.0, 0.45)
 	if _bot:
 		game.local_player().bot = Bot.new()
 	else:
@@ -238,6 +303,8 @@ func _on_finished() -> void:
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_results_shown += 1
+	if game.hud != null:
+		game.hud.hide()
 	panel.open_results(game, leaderboard, online)
 
 
@@ -261,6 +328,8 @@ func _set_paused(paused: bool) -> void:
 	var is_solo: bool = game.config.names.size() == 1
 	get_tree().paused = paused and is_solo
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
+	if game.hud != null:
+		game.hud.set_quiet(paused)
 	if paused:
 		panel.open_pause(game, is_solo)
 	else:

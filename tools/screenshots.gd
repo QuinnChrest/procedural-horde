@@ -39,18 +39,24 @@ func _ready() -> void:
 		await get_tree().create_timer(0.3).timeout
 		get_tree().quit()
 		return
+	# The map behind the menu takes a moment to appear.
+	await get_tree().create_timer(2.5).timeout
 	await _shoot("1_menu")
-	_main.menu._show_settings(true)
+	for page: Menu.Page in [Menu.Page.SOLO, Menu.Page.COOP, Menu.Page.JOIN]:
+		_main.menu.go(page)
+		await get_tree().create_timer(MenuBackdrop.GLIDE).timeout
+		await _shoot("1_%s" % (Menu.Page.keys()[page] as String).to_lower())
+	_main.menu.go(Menu.Page.SETTINGS)
 	ViewSettings.show_fps = true
 	await _shoot("1_settings")
-	var settings := _main.menu._settings.get_child(0) as SettingsList
+	var settings := _main.menu._pages[Menu.Page.SETTINGS].get_child(0) as SettingsList
 	settings.current_tab = 1
 	await _shoot("1_crosshair")
 	settings.current_tab = 2
 	await _shoot("1_controls")
 	settings.current_tab = 0
 	ViewSettings.show_fps = false
-	_main.menu._show_settings(false)
+	_main.menu.go(Menu.Page.HOME)
 	_main.menu.picker.choose_custom("barn dance")
 	_main.host()
 	await _shoot("1_lobby")
@@ -77,6 +83,7 @@ func _ready() -> void:
 	player.camera.fov = ViewSettings.FOV
 	_main._set_paused(true)
 	await _shoot("2_paused")
+	_main.panel.show_view(RunPanel.View.SETTINGS)
 	_main.panel._settings.current_tab = 1
 	await _shoot("2_paused_crosshair")
 	_main.panel._settings.current_tab = 2

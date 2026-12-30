@@ -13,6 +13,7 @@ Built with Godot 4.8.
 - **Reloads and strikes, moment by moment:** `godot --audio-driver Dummy --path . res://tools/motion_shots.tscn` writes a sheet for each gun to `screenshots/`. Add `-- dry`, `kept`, `strike`, `crouch` or names of guns for only those.
 - **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game`, `range` or `split` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans. The window stays out of sight.
+- **Screenshots of the menu:** `godot --audio-driver Dummy --path . res://tools/menu_shots.tscn` shows the title screen in front of every plot. Add `-- screens` for the lobby, credits, pause and results, `-- silo 3` for three maps of one plot, or `-- wide` for a 21:9 screen.
 - **Screenshots of the rooms:** `godot --audio-driver Dummy --path . res://tools/room_shots.tscn -- kitchen barn` shows each kind of room on six maps, without the gun or HUD. Name a theme or plot instead for every room of one map and views from outside, and add a number to skip that many maps.
 
 After adding a script with a new `class_name`, run `godot --headless --path . --import` once first.
@@ -29,6 +30,7 @@ After adding a script with a new `class_name`, run `godot --headless --path . --
 | `scripts/rules/shop.gd` | Weapon, perk and price tables |
 | `scripts/game/game_match.gd` | Runs one attempt and carries messages between peers |
 | `scripts/game/main.gd` | Menu, lobby, connection, and saving results |
+| `scripts/ui/` | The menu, HUD, pause and results. `menu.gd` has the title screen and its pages, `menu_style.gd` their colours and lettering, and `menu_backdrop.gd` today's map behind them |
 | `scripts/actors/` | Players and zombies. `outfits.gd` has the shapes of bodies and clothes, `figure.gd` how they stand and walk, `arms.gd` how arms reach and hold guns |
 | `scripts/weapons/` | The gun models: `gun_designs.gd` has the handling of all and the shapes of the first eight, `more_gun_designs.gd` the other shapes, `gun_finish.gd` their materials |
 | `scripts/dev/gun_range.gd` | The gun range, a hand-made place outside the map generator. `mirror.gd` is its mirror |

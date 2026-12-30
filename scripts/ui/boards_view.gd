@@ -67,6 +67,7 @@ func _add_board(title: String, entries: Array, field: String) -> void:
 		who.text = "%d.  %s%s" % [i + 1, entries[i].name, "" if entries[i].squad < 2 else "  (squad of %d)" % entries[i].squad]
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		who.clip_text = true
+		who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		row.add_child(who)
 		var value := Label.new()
 		value.text = str(int(entries[i][field]))

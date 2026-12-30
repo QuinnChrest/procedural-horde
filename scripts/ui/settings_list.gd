@@ -6,6 +6,7 @@ extends TabContainer
 const LABEL_WIDTH := 150
 const VALUE_WIDTH := 60
 
+var _display: OptionButton
 var _fov: HSlider
 var _sensitivity: HSlider
 var _invert_x: CheckButton
@@ -32,6 +33,12 @@ func _init() -> void:
 
 func _add_general(page: Control) -> void:
 	page.add_child(VolumeSlider.new())
+	_display = OptionButton.new()
+	for title in DisplayMode.TITLES:
+		_display.add_item(title)
+	_display.tooltip_text = "A borderless window fills the screen too, and lets you switch to other programs faster."
+	_add_row(page, "Display", _display)
+	_display.item_selected.connect(func(index: int) -> void: DisplayMode.choose(index as DisplayMode.Mode))
 	_fov = _slider(page, "Field of view", ViewSettings.MIN_FOV, ViewSettings.MAX_FOV, 1.0, "%d°")
 	_fov.tooltip_text = "Measured from top to bottom. Wider screens also see more at the sides."
 	_sensitivity = _slider(page, "Mouse sensitivity", ViewSettings.MIN_SENSITIVITY, ViewSettings.MAX_SENSITIVITY, 0.05, "%.2f")
@@ -116,6 +123,7 @@ func _crosshair_changed() -> void:
 
 func _show_current() -> void:
 	var style := Crosshair.style
+	_display.select(DisplayMode.mode)
 	for pair: Array in [[_fov, ViewSettings.fov], [_sensitivity, ViewSettings.sensitivity],
 			[_size, style.size], [_thickness, style.thickness], [_gap, style.gap]]:
 		var slider: HSlider = pair[0]

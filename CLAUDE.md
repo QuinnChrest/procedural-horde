@@ -20,6 +20,7 @@ Run from Git Bash. Godot was installed with winget and is not on PATH:
 - Look at the guns: `"$godot" --path . -- --range` to walk among them, the zombies and a mirror, or run `tools/gun_shots.tscn` for screenshots
 - Look at the rooms: run `tools/room_shots.tscn -- kitchen barn` for screenshots of kinds of room, or name a theme or plot
 - Look at reloads, strikes and crouching, moment by moment: run `tools/motion_shots.tscn -- rifle dry` (or `kept`, `strike`, `crouch`)
+- Look at the title screen: run `tools/menu_shots.tscn` for screenshots in front of every plot, or add `-- silo 3`
 - Look at the characters: run `tools/figure_shots.tscn` for screenshots
 - After adding a `class_name` or a sound: `"$godot" --headless --path . --import`
 - Try a gun on zombies: `"$godot" --path . -- --seed=3 --gun=goodbye`
