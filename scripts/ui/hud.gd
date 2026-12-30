@@ -84,6 +84,11 @@ func _label(font_size: int, anchor_y: float, offset: float, align: HorizontalAli
 	return label
 
 
+## Hides all the words behind the menu, but still flashes red when hurt: a squad plays on.
+func set_quiet(is_quiet: bool) -> void:
+	_frame.visible = not is_quiet
+
+
 func show_notice(text: String) -> void:
 	_notice.text = text
 	_notice_time = 2.0

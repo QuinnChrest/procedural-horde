@@ -25,7 +25,7 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 - Surfaces with grain, bumps, shine, stains and wear, and rooms lit in the colour of their own lamps
 - Recorded sound for every event, with a volume slider in the settings
 - A hit marker sound when you hit a zombie, with a ring for headshots
-- Settings in the menu and pause screen: every key and mouse button except Esc, volume, field of view, mouse sensitivity, inverting each mouse axis, an FPS counter, and the shape, colour and size of the crosshair
+- Settings in the menu and pause screen: every key and mouse button except Esc, volume, fullscreen or window, field of view, mouse sensitivity, inverting each mouse axis, an FPS counter, and the shape, colour and size of the crosshair
 - Ultrawide screens show more at the sides, with the menu and HUD kept towards the middle
 
 ## How far each part has been tested
@@ -56,6 +56,9 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 | Zombies digging out and climbing in | Automatic tests, and screenshots of all three themes. Digging out delays each zombie by 1.4 seconds; climbing takes as long as before. **Not** yet judged by a person |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
 | Co-op difficulty | Nobody yet |
+| Lobby with characters, pause, results and credits (2026-12-30) | Automatic tests and screenshots. **Not** yet judged by a person |
+| Title screen in front of today's map (2026-12-30) | Automatic tests, and screenshots of three maps of each plot and at 21:9. **Not** yet judged by a person |
+| Fullscreen and borderless window | Automatic tests that the choice is kept. **Not** yet tried on a real screen |
 | Settings and ultrawide | Automatic tests, and screenshots at 16:9, 21:9 and 32:9. **Not** yet judged by a person |
 | Leaderboard server | Automatic tests on one PC. **Never** hosted; the Railway steps are untested |
 
@@ -69,8 +72,7 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 - Friends cannot join a run in progress
 - Playing over the internet needs the host to forward UDP port 24817, or a VPN
 - The leaderboard server trusts the scores it is sent, so a determined player can fake one
-- No fullscreen setting; the window can only be maximised
-- No credits screen, and no exported build that friends could run without Godot
+- No exported build that friends could run without Godot
 - Stereo sound cannot tell front from behind; close zombies growl more often to make up for it
 
 ## Suggested next steps
@@ -81,8 +83,8 @@ Suggestions, not decisions. Roughly in order of value:
 2. **Play a small ward, theatre or bunk room in later rounds,** to judge whether the fullest rooms are too tight.
 3. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
 4. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
-5. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
-   and include the licence notices described in ASSETS.md.
+5. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`.
+   The licence notices are already in the game, behind the credits.
 6. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
 7. **Music,** as CC0 recordings.
 8. **Easier joining,** such as invite codes, so hosts need not forward a port.
@@ -109,6 +111,7 @@ Suggestions, not decisions. Roughly in order of value:
 | How characters stand, walk, swing, climb and dig themselves out | `scripts/actors/figure.gd` |
 | When things happen in a reload or a strike | `scripts/weapons/gun_motion.gd` |
 | Where hands hold each gun | `grip`, `support`, `fetch`, `swing` and `rack` in `scripts/weapons/gun_designs.gd` |
+| How the menu looks | `scripts/ui/menu_style.gd`; the camera and zombies behind it are in `scripts/ui/menu_backdrop.gd` |
 | Settings, and what they start at | `scripts/game/view_settings.gd`, `scripts/ui/settings_list.gd` |
 | Actions, and the keys they start with | `scripts/game/controls.gd` |
 | How the crosshair is drawn, and what it starts as | `scripts/ui/crosshair.gd` |

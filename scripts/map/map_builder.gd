@@ -17,6 +17,9 @@ const STATION_COLOR := {
 	&"weapon": Color(0.9, 0.85, 0.6), &"box": Color(0.3, 0.12, 0.4), &"ammo": Color(0.25, 0.4, 0.2),
 	&"tough": Color(0.6, 0.12, 0.1), &"quick": Color(0.1, 0.45, 0.25), &"swift": Color(0.75, 0.5, 0.1),
 }
+## The signs that say what things cost.
+const PRICES := &"prices"
+
 var ceiling := Node3D.new()
 ## The walls that stairs climb over at the top, by edge.
 var _heads: Dictionary[Vector3i, bool] = {}
@@ -211,7 +214,9 @@ func _build_door(id: int) -> void:
 	Shapes.body(node, Vector3(width, height, 0.1), Vector3.UP * height / 2, Layers.WORLD)
 	_look.door(node, width, height)
 	for side: float in [-1.0, 1.0]:
-		Shapes.label(node, str(door.cost), Vector3(0, height * 0.8, 0.13 * side)).rotation.y = 0.0 if side > 0 else PI
+		var price := Shapes.label(node, str(door.cost), Vector3(0, height * 0.8, 0.13 * side))
+		price.rotation.y = 0.0 if side > 0 else PI
+		price.add_to_group(PRICES)
 	Shapes.body(node, Vector3(width, OPENING_HEIGHT, 0.4), Vector3.UP * OPENING_HEIGHT / 2, Layers.INTERACT).set_meta(&"use", [&"door", id])
 	_doors.append(node)
 
@@ -251,6 +256,7 @@ func _build_station(id: int) -> void:
 		node.add_child(glow)
 	var sign_text := "%s\n%d" % [Shop.station_title(station), Shop.station_price(station)]
 	var sign_label := Shapes.label(node, sign_text, Vector3(0, maxf(bottom + size.y, 1.7) + 0.35, size.z + 0.05))
+	sign_label.add_to_group(PRICES)
 	if station.kind == &"box":
 		_box_label = sign_label
 		for item in _layout.coffin:
