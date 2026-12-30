@@ -128,6 +128,7 @@ static func _snub(gun: GunShaper) -> void:
 	gun.part(&"hammer", GunShaper.at(-0.026, 0.034))
 	gun.plate(GunShaper.curve([_p(-0.02, 0.03), _p(-0.034, 0.03), _p(-0.05, 0.056), _p(-0.062, 0.06), _p(-0.058, 0.067), _p(-0.034, 0.062)], 1), 0.008, &"steel")
 	_cylinder(gun, 0.02, 0.069, 0.033, 0.0265, 5, &"blued")
+	GunDesigns.rounds(gun, 5, 0.02, 0.033, 0.0162, 0.006)
 
 
 ## Varmint Rifle: a slim bolt-action with a telescope longer than it needs.
@@ -171,6 +172,7 @@ static func _coach(gun: GunShaper) -> void:
 	gun.bar(GunShaper.at(0.508, 0.062), GunShaper.at(0.508, 0.071), 0.003, &"brass")
 	gun.plate(GunShaper.curve([_p(0.132, 0.048), _p(0.132, 0.014), _p(0.2, 0.004), _p(0.33, 0.016), _p(0.345, 0.034), _p(0.34, 0.048)], 2), 0.05, &"walnut", 0.0, 0.014, true)
 	gun.muzzle = GunShaper.at(0.52, 0.05)
+	GunDesigns.shells(gun, 0.0995, [_p(-0.0142, 0.05), _p(0.0142, 0.05)], 0.0108)
 
 
 ## Plinker: a skinny little rifle in a bright skeleton stock, for shooting tins.
@@ -277,6 +279,7 @@ static func _turnstile(gun: GunShaper) -> void:
 	gun.part(&"hammer", GunShaper.at(0.018, 0.05))
 	gun.plate(GunShaper.curve([_p(0.03, 0.05), _p(0.01, 0.05), _p(-0.006, 0.088), _p(-0.026, 0.1), _p(-0.02, 0.108), _p(0.022, 0.092)], 1), 0.011, &"blued")
 	_cylinder(gun, 0.09, 0.178, 0.049, 0.0385, 6, &"blued")
+	GunDesigns.rounds(gun, 6, 0.09, 0.049, 0.0235, 0.0085)
 
 
 # --- Guns in the middle ---
@@ -552,6 +555,7 @@ static func _horsemen(gun: GunShaper) -> void:
 	gun.plate(GunShaper.curve([_p(0.142, 0.034), _p(0.142, 0.002), _p(0.22, -0.006), _p(0.33, 0.004), _p(0.35, 0.02), _p(0.345, 0.034)], 2), 0.066, &"rosewood", 0.0, 0.014, true)
 	gun.bar(GunShaper.at(0.485, 0.082), GunShaper.at(0.485, 0.094), 0.004, &"gold")
 	gun.muzzle = GunShaper.at(0.5, 0.05)
+	GunDesigns.shells(gun, 0.1045, [_p(-0.0168, 0.067), _p(0.0168, 0.067), _p(-0.0168, 0.0335), _p(0.0168, 0.0335)], 0.0122)
 
 
 ## Golden Goose: an enormous gilded pistol. It lays them out.

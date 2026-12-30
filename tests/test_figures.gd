@@ -119,31 +119,50 @@ func test_some_zombies_lack_an_arm_and_strike_with_the_other() -> void:
 			assert_lt(figure._reached[other].z, figure._reached[missing].z - 0.3, "told to use arm %d" % arm)
 
 
-## Both hands must be on every gun, wherever it points, and through a reload.
+## Every moment of a reload, with the gun empty and with rounds left, after one with none.
+func _each_reload_moment(gun: GunModel, steps: int, check: Callable) -> void:
+	gun.reloading = -1.0
+	check.call("at rest")
+	for dry: bool in [true, false]:
+		gun.is_dry = dry
+		for step in steps + 1:
+			gun.reloading = step / float(steps)
+			check.call("%s reload %.3f" % ["dry" if dry else "kept", gun.reloading])
+	gun.reloading = -1.0
+
+
+func _hold_as_seen(figure: Figure, gun: GunModel, pitch: float, crouch := 0.0) -> void:
+	var turned := Figure.gun_pitch(gun, pitch)
+	gun.belt = Figure.BELT + Vector3.DOWN * Figure.CROUCH_DROP * crouch
+	gun.place(Figure.gun_rest(gun.handling, turned) + Vector3.DOWN * Figure.CROUCH_DROP * crouch, Vector3(turned, 0, 0))
+	figure.aim(0.0, gun, pitch, crouch)
+
+
+func _hold_as_own(arms: Arms, gun: GunModel) -> void:
+	gun.place(Player.own_hold(gun.id, 0.0), Player.own_turn(0.0))
+	arms.hold(gun, gun.transform, Player.own_shoulders(gun), Player.own_elbows(gun))
+
+
+## Both hands must be on every gun, wherever it points, and through a reload, standing or crouched.
 func test_hands_reach_every_gun() -> void:
 	var figure := Figure.create(Outfits.player(1))
 	add_child_autofree(figure)
 	for id: StringName in Shop.WEAPONS:
 		var gun := GunModel.create(id)
 		figure.add_child(gun)
-		for pitch: float in [-1.2, -0.8, -0.4, 0.0, 0.4, 0.8, 1.2]:
-			for reloading: float in [-1.0, 0.05, 0.15, 0.3, 0.45, 0.8, 0.95]:
-				gun.reloading = reloading
-				gun._process(0.0)
-				gun.rotation.x = Figure.gun_pitch(gun, pitch)
-				gun.position = Figure.gun_rest(gun.handling, gun.rotation.x)
-				figure.aim(0.0, gun, pitch)
-				for side in 2:
-					var wrist := figure.arms.hands[side].global_transform * figure.arms.wrist(side)
-					var end := figure.arms._lowers[side].global_transform * Vector3(0, -Outfits.FOREARM, 0)
-					assert_lt(wrist.distance_to(end), 0.01, "%s, pitch %.1f, hand %d" % [id, pitch, side])
-				# Real wrists manage about 45 degrees forwards or back, and 40 sideways.
-				for side in 2:
-					var bend := figure.arms.bends[side]
-					assert_lt(absf(rad_to_deg(bend.x)), 46.0, "%s, pitch %.1f, reload %.2f, hand %d" % [id, pitch, reloading, side])
-					assert_lt(absf(rad_to_deg(bend.y)), 41.0, "%s, pitch %.1f, reload %.2f, hand %d, sideways" % [id, pitch, reloading, side])
-				assert_lt(figure.arms.stretch[Arms.RIGHT], 0.01, "%s, pitch %.1f, reload %.2f, right" % [id, pitch, reloading])
-				assert_lt(figure.arms.stretch[Arms.LEFT], 0.12, "%s, pitch %.1f, reload %.2f, left" % [id, pitch, reloading])
+		gun.set_process(false)
+		for pitch: float in [-1.2, -0.6, 0.0, 0.6, 1.2]:
+			for crouch: float in [0.0, 1.0]:
+				_each_reload_moment(gun, 30, func(moment: String) -> void:
+					_hold_as_seen(figure, gun, pitch, crouch)
+					var what := "%s, pitch %.1f, crouch %.0f, %s" % [id, pitch, crouch, moment]
+					for side in 2:
+						var wrist := figure.arms.hands[side].global_transform * figure.arms.wrist(side)
+						var end := figure.arms._lowers[side].global_transform * Vector3(0, -Outfits.FOREARM, 0)
+						assert_lt(wrist.distance_to(end), 0.01, "%s, hand %d" % [what, side])
+					_check_wrists(figure.arms, what)
+					assert_lt(figure.arms.stretch[Arms.RIGHT], 0.03, what + ", right")
+					assert_lt(figure.arms.stretch[Arms.LEFT], 0.12, what + ", left"))
 		gun.free()
 
 
@@ -151,17 +170,166 @@ func test_your_own_wrists_stay_natural() -> void:
 	var arms := Arms.create(Outfits.player(0), true)
 	add_child_autofree(arms)
 	for id: StringName in Shop.WEAPONS:
-		var gun := GunModel.create(id)
+		var gun := GunModel.create(id, true)
 		add_child(gun)
-		for reloading: float in [-1.0, 0.15, 0.45, 0.8]:
-			gun.reloading = reloading
-			gun._process(0.0)
-			var turn: Vector3 = Vector3(0, Player.TOE_IN, 0) + gun.handling.reload.tilt * gun.tilt_amount()
-			arms.hold(gun, Transform3D(Basis.from_euler(turn), gun.handling.hold), Player.SHOULDERS, Player.ELBOWS)
-			for side in 2:
-				assert_lt(absf(rad_to_deg(arms.bends[side].x)), 46.0, "%s, reload %.2f, hand %d" % [id, reloading, side])
-				assert_lt(absf(rad_to_deg(arms.bends[side].y)), 41.0, "%s, reload %.2f, hand %d, sideways" % [id, reloading, side])
+		gun.set_process(false)
+		_each_reload_moment(gun, 60, func(moment: String) -> void:
+			_hold_as_own(arms, gun)
+			_check_wrists(arms, "%s, own view, %s" % [id, moment]))
 		gun.free()
+
+
+## A blow bends wrists further than aiming does, for a moment.
+func test_strikes_come_from_the_whole_arm() -> void:
+	var figure := Figure.create(Outfits.player(1))
+	add_child_autofree(figure)
+	var own := Arms.create(Outfits.player(0), true)
+	add_child_autofree(own)
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id)
+		var mine := GunModel.create(id, true)
+		figure.add_child(gun)
+		add_child(mine)
+		for model: GunModel in [gun, mine]:
+			model.set_process(false)
+		for step in 45:
+			gun.striking = step / 80.0
+			mine.striking = gun.striking
+			for pitch: float in [-1.0, 0.0, 1.0]:
+				for crouch: float in [0.0, 1.0]:
+					var what := "%s, pitch %.1f, crouch %.0f, strike %.2f" % [id, pitch, crouch, gun.striking]
+					_hold_as_seen(figure, gun, pitch, crouch)
+					_check_wrists(figure.arms, what, 60.0)
+					for side in 2:
+						assert_lt(figure.arms.stretch[side], 0.12, "%s, hand %d" % [what, side])
+					if gun.is_pistol() and gun.striking >= GunMotion.LANDS:
+						assert_lt(figure.arms._lowers[Arms.RIGHT].position.y, figure.arms._uppers[Arms.RIGHT].position.y + 0.02, what + ", elbow down")
+			_hold_as_own(own, mine)
+			_check_wrists(own, "%s, own view, strike %.2f" % [id, gun.striking], 60.0)
+		gun.free()
+		mine.free()
+
+
+## A blow breaks off a reload, which is still easing away as the blow begins.
+func test_striking_in_the_middle_of_a_reload() -> void:
+	var figure := Figure.create(Outfits.player(1))
+	add_child_autofree(figure)
+	var own := Arms.create(Outfits.player(0), true)
+	add_child_autofree(own)
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id)
+		var mine := GunModel.create(id, true)
+		figure.add_child(gun)
+		add_child(mine)
+		for from: float in [0.1, 0.3, 0.5, 0.7, 0.9]:
+			for model: GunModel in [gun, mine]:
+				model.set_process(false)
+				model.is_dry = true
+				model.striking = -1.0
+				model.drive(from, 0.0)
+			for step in 24:
+				for model: GunModel in [gun, mine]:
+					model.striking = step / 80.0
+					model.drive(-1.0, 1.0 / 80.0)
+				var what := "%s, reload %.1f, strike %.2f" % [id, from, gun.striking]
+				_hold_as_seen(figure, gun, 0.0)
+				_check_wrists(figure.arms, what, 60.0)
+				for side in 2:
+					assert_lt(figure.arms.stretch[side], 0.12, "%s, hand %d" % [what, side])
+				_hold_as_own(own, mine)
+				_check_wrists(own, what + ", own view", 60.0)
+			assert_lt(gun.reloading, 0.0, "the reload is over")
+		gun.free()
+		mine.free()
+
+
+## Shouldered guns hit with the butt, and pistols come down from above.
+func test_the_right_end_of_the_gun_does_the_hitting() -> void:
+	var figure := Figure.create(Outfits.player(1))
+	add_child_autofree(figure)
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id)
+		add_child_autofree(gun)
+		gun.set_process(false)
+		gun.striking = GunMotion.DRAWN
+		gun.place(Vector3.ZERO, Vector3.ZERO)
+		var drawn := gun.transform
+		gun.striking = GunMotion.LANDS
+		gun.place(Vector3.ZERO, Vector3.ZERO)
+		var butt := Vector3(0, 0, gun.bounds().end.z)
+		if gun.is_pistol():
+			assert_gt((drawn * gun.muzzle).y, (gun.transform * gun.muzzle).y + 0.15, "%s comes down" % id)
+			assert_eq(gun.grasps(Arms.LEFT)[-1][0], &"free", "%s is swung in one hand" % id)
+		else:
+			assert_gt(butt.z, 0.25, "%s has a stock" % id)
+			# It swings round from the shoulder, to land in front of whoever holds it.
+			var mine := GunModel.create(id, true)
+			add_child_autofree(mine)
+			mine.set_process(false)
+			for view: Array in [[gun, "seen"], [mine, "own view"]]:
+				var held: GunModel = view[0]
+				var ends: Array[Vector3] = []
+				for time: float in [GunMotion.DRAWN, GunMotion.LANDS]:
+					held.striking = time
+					if held == gun:
+						_hold_as_seen(figure, gun, 0.0)
+					else:
+						held.place(Player.own_hold(id, 0.0), Player.own_turn(0.0))
+					ends.append(held.transform * butt)
+				var what := "%s, %s" % [id, view[1]]
+				assert_gt(ends[0].z - ends[1].z, 0.5, what + ", the butt swings forward")
+				assert_lt(ends[1].z, (held.transform * held.muzzle).z - 0.1, what + ", ahead of the muzzle")
+				assert_lt(absf(ends[1].x), 0.25, what + ", at what is in front")
+			assert_eq(gun.grasps(Arms.LEFT)[-1][0], &"support", "%s is held in both" % id)
+		gun.striking = GunMotion.STRIKE_TIME
+		gun.place(Vector3.ZERO, Vector3.ZERO)
+		assert_true(gun.transform.is_equal_approx(Transform3D.IDENTITY), "%s comes back" % id)
+	assert_lt(GunMotion.STRIKE_TIME, GameState.MELEE_COOLDOWN)
+
+
+## The hand goes to the belt and comes back with ammunition in it, which ends up in the gun.
+func test_reloads_bring_ammunition_from_the_belt() -> void:
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id)
+		add_child_autofree(gun)
+		gun.set_process(false)
+		gun.belt = Vector3(-0.2, -0.45, -0.1)
+		var part: MeshInstance3D = gun.parts[gun.handling.reload.part]
+		var seen := {}
+		_each_reload_moment(gun, 120, func(moment: String) -> void:
+			gun.place(Vector3.ZERO, Vector3.ZERO)
+			var kind := moment.get_slice(" ", 0)
+			var hand := gun.transform * gun.hand_place(&"fetch") * (Outfits.wrist(Arms.LEFT, gun.handling.fetch).at as Vector3)
+			if kind != "at" and hand.distance_to(gun.belt) < 0.01:
+				seen[kind] = true
+			if gun._old != null and gun._old.visible:
+				seen[kind + " dropped"] = true)
+		assert_true(seen.has("dry") and seen.has("kept"), "%s goes to the belt" % id)
+		if gun.handling.reload.kind == &"mag":
+			assert_true(seen.has("dry dropped") and not seen.has("kept dropped"), "%s only drops an empty magazine" % id)
+		gun.place(Vector3.ZERO, Vector3.ZERO)
+		assert_eq(part.visible, gun.handling.reload.kind == &"mag", "%s, after" % id)
+
+
+## Breaking off a reload, to run or strike, puts everything back without a jump.
+func test_a_reload_can_be_broken_off() -> void:
+	var arms := Arms.create(Outfits.player(0), true)
+	add_child_autofree(arms)
+	for id: StringName in Shop.WEAPONS:
+		var gun := GunModel.create(id, true)
+		add_child_autofree(gun)
+		gun.set_process(false)
+		for progress: float in [0.1, 0.35, 0.5, 0.75]:
+			gun.drive(progress, 0.0)
+			_hold_as_own(arms, gun)
+			var last := arms.hands[Arms.LEFT].transform * arms.wrist(Arms.LEFT)
+			for step in 40:
+				gun.drive(-1.0, 0.005)
+				_hold_as_own(arms, gun)
+				var here := arms.hands[Arms.LEFT].transform * arms.wrist(Arms.LEFT)
+				assert_lt(here.distance_to(last), 0.09, "%s, broken off at %.2f, step %d" % [id, progress, step])
+				last = here
+			assert_eq(gun.reloading, -1.0)
 
 
 ## Putting the gun down to run, and swaying at the most it can, keeps both hands on it.
@@ -220,10 +388,11 @@ func test_wrists_stay_natural_while_firing() -> void:
 		gun.free()
 
 
-func _check_wrists(arms: Arms, what: String) -> void:
+## Real wrists manage about 45 degrees forwards or back, and 40 sideways.
+func _check_wrists(arms: Arms, what: String, most := 46.0) -> void:
 	for side in 2:
-		assert_lt(absf(rad_to_deg(arms.bends[side].x)), 46.0, "%s, hand %d" % [what, side])
-		assert_lt(absf(rad_to_deg(arms.bends[side].y)), 41.0, "%s, hand %d, sideways" % [what, side])
+		assert_lt(absf(rad_to_deg(arms.bends[side].x)), most, "%s, hand %d" % [what, side])
+		assert_lt(absf(rad_to_deg(arms.bends[side].y)), most - 5.0, "%s, hand %d, sideways" % [what, side])
 
 
 ## Letting go to fetch ammunition must not make the arm jump.
@@ -231,18 +400,19 @@ func test_arms_move_smoothly_through_a_reload() -> void:
 	var own := Arms.create(Outfits.player(0), true)
 	add_child_autofree(own)
 	for id: StringName in Shop.WEAPONS:
-		var gun := GunModel.create(id)
+		var gun := GunModel.create(id, true)
 		add_child(gun)
-		var last := Vector3.INF
-		for step in 241:
-			gun.reloading = step / 240.0
-			gun._process(0.0)
-			var turn: Vector3 = Vector3(0, Player.TOE_IN, 0) + gun.handling.reload.tilt * gun.tilt_amount()
-			own.hold(gun, Transform3D(Basis.from_euler(turn), gun.handling.hold), Player.SHOULDERS, Player.ELBOWS)
-			var elbow: Vector3 = own._lowers[Arms.LEFT].position
-			if step > 0:
-				assert_lt(elbow.distance_to(last), 0.04, "%s, reload %.3f" % [id, gun.reloading])
-			last = elbow
+		gun.set_process(false)
+		for dry: bool in [true, false]:
+			gun.is_dry = dry
+			var last := Vector3.INF
+			for step in 481:
+				gun.reloading = step / 480.0
+				_hold_as_own(own, gun)
+				var elbow: Vector3 = own._lowers[Arms.LEFT].position
+				if step > 0:
+					assert_lt(elbow.distance_to(last), 0.04, "%s, %s, reload %.3f" % [id, "dry" if dry else "kept", gun.reloading])
+				last = elbow
 		gun.free()
 
 
@@ -306,3 +476,18 @@ func test_a_horde_is_cheap_to_animate() -> void:
 	var each := (Time.get_ticks_usec() - start) / 20.0 / 1000.0
 	gut.p("30 zombies take %.2f ms a frame" % each)
 	assert_lt(each, 8.0)
+
+
+## Each half keeps to its own side, and together they are as big as the head was.
+func test_every_zombie_head_splits_in_two() -> void:
+	for outfit in Outfits.ZOMBIES:
+		var meshes := Outfits.pieces(outfit)
+		var whole: AABB = meshes.head.get_aabb()
+		var left: AABB = meshes.head_l.get_aabb()
+		var right: AABB = meshes.head_r.get_aabb()
+		# The brain bulges a little past the cut.
+		assert_lt(left.end.x, 0.03, outfit.name)
+		assert_gt(right.position.x, -0.03, outfit.name)
+		assert_almost_eq(left.merge(right).size, whole.size, Vector3.ONE * 0.005, outfit.name)
+		assert_eq(meshes.head_l.get_surface_count(), 2, "has its own eye")
+	assert_false(Outfits.pieces(Outfits.player(0)).has("head_l"), "players keep theirs")

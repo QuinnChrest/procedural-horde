@@ -20,6 +20,7 @@ const GLOVE := Color(0.17, 0.16, 0.16)
 const RUBBER := Color(0.09, 0.09, 0.1)
 const FLESH := Color(0.36, 0.05, 0.045)
 const BONE := Color(0.8, 0.74, 0.6)
+const BRAIN := Color(0.56, 0.24, 0.24)
 
 ## sleeves and legs list left then right: long, short, torn or bare.
 ## over is worn on top: bib, jacket, tie, vest or hood. head: hair, bald, long or cap.
@@ -81,6 +82,8 @@ static func pieces(outfit: Dictionary) -> Dictionary:
 		result.chest = _finish(_chest, outfit, 0)
 		result.head = _finish(_head, outfit, 0)
 		_add_eyes(result.head, outfit)
+		if not outfit.has("alive"):
+			_split_head(result, outfit)
 		for side in 2:
 			var end: String = ["_l", "_r"][side]
 			result["upper_arm" + end] = _finish(_upper_arm, outfit, side)
@@ -94,10 +97,15 @@ static func pieces(outfit: Dictionary) -> Dictionary:
 	return _dressed[outfit.name]
 
 
-static func _finish(draw: Callable, outfit: Dictionary, side: int, stretch := 1.0) -> ArrayMesh:
+static func _shaper(outfit: Dictionary) -> BodyShaper:
 	var shaper := BodyShaper.new()
 	shaper.grime = 0.0 if outfit.has("alive") else 0.075
 	shaper.grime_seed = float(hash(outfit.name) % 97)
+	return shaper
+
+
+static func _finish(draw: Callable, outfit: Dictionary, side: int, stretch := 1.0) -> ArrayMesh:
+	var shaper := _shaper(outfit)
 	# Left pieces are drawn as right ones and turned over.
 	shaper.mirrored = side == 0
 	draw.call(shaper, outfit, side)
@@ -192,10 +200,31 @@ static func _head(s: BodyShaper, o: Dictionary, _side: int) -> void:
 					Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, 0.17, -0.09)))
 
 
-static func _add_eyes(mesh: ArrayMesh, o: Dictionary) -> void:
+## The two halves of a head that has been shot open, and what is left between them.
+static func _split_head(result: Dictionary, o: Dictionary) -> void:
+	var whole := _shaper(o)
+	# As _finish draws it, or the stains would jump to the other side.
+	whole.mirrored = true
+	_head(whole, o, 0)
+	for side in 2:
+		var way := -1.0 if side == 0 else 1.0
+		var s := whole.half(way, Vector3(0, 0.13, -0.005), BONE, FLESH)
+		s.loft([[0.105, 0.016, 0.03, 0.002 * way, 0.01], [0.135, 0.027, 0.056, 0.004 * way, 0.0], [0.17, 0.029, 0.062, 0.004 * way, 0.004], [0.205, 0.02, 0.042, 0.002 * way, 0.006]], BRAIN, 6)
+		var mesh := ArrayMesh.new()
+		s.commit(mesh, BodyShaper.material(false))
+		_add_eyes(mesh, o, [way])
+		result["head" + ["_l", "_r"][side]] = mesh
+	var s := BodyShaper.new()
+	s.loft([[-0.01, 0.04, 0.045, 0, -0.01], [0.03, 0.05, 0.06, 0, -0.018], [0.065, 0.03, 0.045, 0, -0.012]], FLESH, 7, Transform3D.IDENTITY, 0.03)
+	s.tube([Vector3(0, 0, 0.012), Vector3(0.004, 0.05, 0.014), Vector3(-0.003, 0.085, 0.01)], [0.015, 0.014, 0.008], BONE)
+	result.head_stump = ArrayMesh.new()
+	s.commit(result.head_stump, BodyShaper.material(false))
+
+
+static func _add_eyes(mesh: ArrayMesh, o: Dictionary, sides: Array = [-1.0, 1.0]) -> void:
 	var s := BodyShaper.new()
 	var dead := not o.has("alive")
-	for x: float in [-1.0, 1.0]:
+	for x: float in sides:
 		var size := Vector3(0.026, 0.016, 0.012) if dead else Vector3(0.016, 0.014, 0.01)
 		s.box(size, Transform3D(Basis(Vector3.BACK, 0.18 * x if dead else 0.0), Vector3(0.032 * x, 0.126, -0.099)), Color(1.0, 0.5, 0.12) if dead else Color(0.07, 0.06, 0.06))
 	s.commit(mesh, BodyShaper.glow_material() if dead else BodyShaper.material(false))
@@ -295,6 +324,9 @@ static func wrist(side: int, grip: Dictionary) -> Dictionary:
 		&"cradle":
 			heel = _cradle_heel(w, d)
 			along = Vector3(0.62, -0.3, 0.75)
+		&"top":
+			heel = Vector3(d * 0.5 + 0.036, w + 0.018, 0.03)
+			along = Vector3(0.7, -0.25, 0.66)
 		&"over":
 			heel = Vector3(w + 0.016, -0.02, d * 0.5)
 			along = Vector3(0.35, -0.6, 1.0)
@@ -313,8 +345,9 @@ static func _cradle_heel(w: float, d: float) -> Vector3:
 ## A hand closed around something width by depth thick. The kinds are:
 ## fist, around a handle that stands along Y, with the palm on the hand's own side, the
 ## fingers crossing in front and the thumb over the back; over, the same but on top of
-## the other hand, with its thumb pointing forward; and cradle, under a barrel along Z,
-## where width is its height. With trigger, the first finger reaches forward.
+## the other hand, with its thumb pointing forward; cradle, under a barrel along Z,
+## where width is its height; and top, over a slide or a bolt from above, measured alike.
+## With trigger, the first finger reaches forward.
 static func closed_hand(outfit: Dictionary, side: int, grip: Dictionary, trigger: bool, in_hand: bool) -> ArrayMesh:
 	var kind: StringName = grip.get("kind", &"fist")
 	var key := [outfit.name, side, grip.width, grip.depth, grip.get("drop", 0.5), kind, trigger, in_hand]
@@ -325,6 +358,8 @@ static func closed_hand(outfit: Dictionary, side: int, grip: Dictionary, trigger
 		var joint := wrist(1, grip)
 		if kind == &"cradle":
 			_cradle(s, outfit.skin, grip.width / 2, grip.depth / 2, joint)
+		elif kind == &"top":
+			_top(s, outfit.skin, grip.width / 2, grip.depth / 2, joint)
 		else:
 			_fist(s, outfit.skin, grip.width / 2, grip.depth / 2, joint, kind == &"over", trigger)
 		# The heel of the hand, narrowing into the wrist.
@@ -352,6 +387,23 @@ static func _fist(s: BodyShaper, skin: Color, w: float, d: float, _joint: Dictio
 		s.tube([Vector3(w + 0.012, 0.018, d * 0.7), Vector3(w + 0.012, 0.043, -d * 0.1), Vector3(w + 0.002, 0.05, -d - 0.022)], [0.0165, 0.014, 0.0095], [GLOVE, skin], 5)
 	else:
 		s.tube([Vector3(w * 0.4, 0.022, d + 0.012), Vector3(-w - 0.007, 0.034, d * 0.6), Vector3(-w - 0.013, 0.036, -d * 0.4), Vector3(-w - 0.01, 0.033, -d - 0.012)], [0.016, 0.0145, 0.013, 0.009], [GLOVE, skin], 5)
+
+
+## Palm over the top, fingers down the far side and the thumb down the near one, to pull
+## something back.
+static func _top(s: BodyShaper, skin: Color, w: float, d: float, joint: Dictionary) -> void:
+	var knuckles := Vector3(-d * 0.35, w + 0.013, -0.012)
+	var lay: Vector3 = (joint.heel - knuckles).normalized()
+	var across := Vector3.UP.cross(lay).normalized()
+	var length: float = knuckles.distance_to(joint.heel)
+	s.loft([[-0.012, 0.042, 0.011], [length * 0.4, 0.044, 0.015], [length, 0.034, 0.02]], GLOVE, 6, Transform3D(Basis(across, lay, across.cross(lay)), knuckles))
+	for i in 4:
+		var r := FINGER if i < 3 else FINGER * 0.85
+		var root := knuckles + Vector3(0.45, 0, -0.9) * (0.032 - i * 0.0213)
+		var far := -d - 0.0095
+		s.tube([root, Vector3(far + 0.002, w + 0.004, root.z - 0.004), Vector3(far, w - 0.018, root.z - 0.005), Vector3(far + 0.002, w - 0.036, root.z)],
+				[r, r, r * 0.95, r * 0.72], [GLOVE, skin], 5)
+	s.tube([Vector3(d + 0.02, w + 0.008, 0.022), Vector3(d + 0.014, w - 0.012, 0.012), Vector3(d + 0.011, w - 0.032, -0.002)], [0.0155, 0.0135, 0.0095], [GLOVE, skin], 5)
 
 
 ## Palm under the barrel and slightly to its own side, fingers up the far side as far

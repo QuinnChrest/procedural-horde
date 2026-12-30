@@ -202,6 +202,8 @@ func _build_stand(id: int) -> void:
 	Shapes.label(node, stats.title, Vector3(0, 1.95, 0), 34).billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	var damage := "%d x %d" % [stats.damage, stats.pellets] if stats.pellets > 1 else "%d" % stats.damage
 	var facts := "%s\n%d rounds\n%d a minute" % [damage + " damage", stats.mag, roundi(60.0 / stats.interval)]
+	if Shop.pierce(station.item) > 1:
+		facts += "\ngoes through %d" % Shop.pierce(station.item)
 	Shapes.label(node, facts, Vector3(0, 0.6, 0.23), 18)
 	Shapes.body(node, Vector3(0.9, 2.0, 0.9), Vector3.UP, Layers.INTERACT).set_meta(&"use", [&"station", id])
 

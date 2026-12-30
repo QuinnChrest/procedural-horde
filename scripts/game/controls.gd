@@ -11,13 +11,13 @@ const SECTION := "controls"
 const SLOTS := 2
 const TITLES: Dictionary[StringName, String] = {
 	&"move_forward": "Walk forward", &"move_back": "Walk back", &"move_left": "Walk left", &"move_right": "Walk right",
-	&"sprint": "Run", &"shoot": "Shoot", &"reload": "Reload", &"melee": "Melee", &"use": "Use, buy, repair, revive",
+	&"sprint": "Run", &"crouch": "Crouch", &"shoot": "Shoot", &"reload": "Reload", &"melee": "Melee", &"use": "Use, buy, repair, revive",
 	&"slot_1": "First weapon", &"slot_2": "Second weapon", &"swap": "Swap weapon", &"flashlight": "Torch",
 }
 const DEFAULTS: Dictionary[StringName, Array] = {
 	&"move_forward": ["key:%d" % KEY_W, ""], &"move_back": ["key:%d" % KEY_S, ""],
 	&"move_left": ["key:%d" % KEY_A, ""], &"move_right": ["key:%d" % KEY_D, ""],
-	&"sprint": ["key:%d" % KEY_SHIFT, ""], &"shoot": ["mouse:%d" % MOUSE_BUTTON_LEFT, ""],
+	&"sprint": ["key:%d" % KEY_SHIFT, ""], &"crouch": ["key:%d" % KEY_CTRL, "key:%d" % KEY_C], &"shoot": ["mouse:%d" % MOUSE_BUTTON_LEFT, ""],
 	&"reload": ["key:%d" % KEY_R, ""], &"melee": ["key:%d" % KEY_V, ""], &"use": ["key:%d" % KEY_E, ""],
 	&"slot_1": ["key:%d" % KEY_1, ""], &"slot_2": ["key:%d" % KEY_2, ""],
 	&"swap": ["key:%d" % KEY_Q, "mouse:%d" % MOUSE_BUTTON_WHEEL_DOWN], &"flashlight": ["key:%d" % KEY_F, ""],

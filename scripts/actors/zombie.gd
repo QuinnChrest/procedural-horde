@@ -142,7 +142,7 @@ func set_remote(pos: Vector3, yaw: float, host_swing := -1.0) -> void:
 
 
 ## Hands the visible body to a short falling animation when this zombie dies.
-func release_body() -> Node3D:
+func release_body() -> Figure:
 	remove_child(_body)
 	return _body
 

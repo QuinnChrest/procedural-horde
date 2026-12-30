@@ -283,6 +283,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ##   godot --path . -- --join=127.0.0.1 --bot --board=user://test.json
 ## Add --seed=1234 to play that map instead of the daily one. On its own, it
 ## starts a solo run.
+## Add --gun=goodbye to that run to start with any gun in Shop.WEAPONS.
 ## Add --range on its own to go to the gun range.
 ## Add --server=http://127.0.0.1:8080 to use a leaderboard server.
 func _dev_options() -> Dictionary:
@@ -313,6 +314,9 @@ func _run_dev_options(options: Dictionary) -> void:
 		start_range()
 	elif options.has("seed"):
 		_start_alone()
+		# Runs on a chosen map never reach the leaderboards.
+		if Shop.WEAPONS.has(StringName(options.get("gun", ""))):
+			game.state.players[1].weapons = [Shop.new_weapon(StringName(options.gun))]
 
 
 ## Prints one line that tools/test_coop.sh compares between two copies.

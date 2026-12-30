@@ -2,7 +2,7 @@ extends Node
 ## Dev tool: renders the characters to res://screenshots/: every zombie outfit from all
 ## sides, how they walk, and each gun in a teammate's hands and in your own.
 ## Run: godot --audio-driver Dummy --path . res://tools/figure_shots.tscn
-## Add -- and any of zombies, players, hands, running, game or range to render only those.
+## Add -- and any of zombies, players, hands, running, game, range or split to render only those.
 
 var _stage: Node3D
 var _camera: Camera3D
@@ -10,7 +10,7 @@ var _camera: Camera3D
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("res://screenshots")
-	var parts := {"zombies": _zombies, "players": _players, "hands": _own_hands, "running": _own_running, "game": _in_game, "range": _range}
+	var parts := {"zombies": _zombies, "players": _players, "hands": _own_hands, "running": _own_running, "game": _in_game, "range": _range, "split": _split}
 	var wanted := OS.get_cmdline_user_args()
 	for part: String in parts:
 		if wanted.is_empty() or part in wanted:
@@ -126,6 +126,28 @@ func _zombies() -> void:
 	_stage.free()
 
 
+## Heads shot open: the moment it happens, and from every side.
+func _split() -> void:
+	_set_stage(1.7)
+	var figures: Array[Figure] = []
+	for i in Outfits.ZOMBIES.size():
+		var figure := Figure.create(Outfits.zombie(i), Zombie.SIZE)
+		figure.position.x = (i - 2.5) * 0.52
+		figure.rotation.y = PI
+		_stage.add_child(figure)
+		figure.shamble(0.0, i, 0.0)
+		figures.append(figure)
+	await _shoot("split_before")
+	for figure in figures:
+		figure.split_head()
+	await _shoot("split_burst", 0.1)
+	for view: Array in [["front", PI], ["angle", PI - 0.7], ["back", 0.3]]:
+		for figure in figures:
+			figure.rotation.y = view[1]
+		await _shoot("split_%s" % view[0], 0.8)
+	_stage.free()
+
+
 func _players() -> void:
 	_set_stage(2.4)
 	var row: Array[Figure] = []
@@ -139,7 +161,7 @@ func _players() -> void:
 		var guns: Array[GunModel] = []
 		for i in 4:
 			var gun := GunModel.create(names[page * 4 + i])
-			gun.position = Figure.gun_rest(gun.handling, 0.0)
+			gun.place(Figure.gun_rest(gun.handling, 0.0), Vector3.ZERO)
 			row[i].add_child(gun)
 			guns.append(gun)
 		for view: Array in [["front", PI - 0.4], ["left", -PI / 2 ], ["right", PI / 2]]:
@@ -153,19 +175,16 @@ func _players() -> void:
 			for i in 4:
 				row[i].rotation.y = view[1]
 				row[i]._pace = Vector3(0, 0, -6.0)
-				guns[i].position = Figure.gun_rest(guns[i].handling, Figure.RUNNING_PITCH) + Vector3.DOWN * Figure.RUNNING_DROP
-				guns[i].rotation = Vector3(Figure.RUNNING_PITCH, 0, 0)
+				guns[i].place(Figure.gun_rest(guns[i].handling, Figure.RUNNING_PITCH) + Vector3.DOWN * Figure.RUNNING_DROP, Vector3(Figure.RUNNING_PITCH, 0, 0))
 				row[i].aim(0.0, guns[i], 0.0)
 			await _shoot("players_running_%s_%d" % [view[0], page + 1])
 		for i in 4:
 			row[i]._pace = Vector3.ZERO
-			guns[i].position = Figure.gun_rest(guns[i].handling, 0.0)
-			guns[i].rotation = Vector3.ZERO
 		for progress: float in [0.15, 0.4, 0.8]:
 			for i in 4:
 				row[i].rotation.y = PI - 0.6
 				guns[i].reloading = progress
-				guns[i]._process(0.0)
+				guns[i].place(Figure.gun_rest(guns[i].handling, 0.0), Vector3.ZERO)
 				row[i].aim(0.0, guns[i], 0.0)
 			await _shoot("players_reload_%d_%d" % [roundi(progress * 100), page + 1])
 		for gun in guns:
@@ -236,12 +255,12 @@ func _range() -> void:
 func _in_game() -> void:
 	var game := GameMatch.new()
 	# The second player never connects, so the first round waits for them.
-	game.setup({seed = 0, date = "2027-01-01", daily = false, names = {1: "Tester", 2: "Friend"}})
+	game.setup({seed = 3, date = "2027-01-01", daily = false, names = {1: "Tester", 2: "Friend"}})
 	add_child(game)
 	var player := game.local_player()
 	var friend := game.players[2]
-	var yard := game.layout.rooms[0].get_center()
-	player.teleport(MapLayout.cell_center(yard))
+	# Not the middle of the yard, which may have something big in it.
+	player.teleport(MapLayout.cell_center(game.layout.spawn_cell))
 	player.command.look_along(Vector3(0, -0.08, -1))
 	friend.teleport(player.global_position + Vector3(1.0, 0, -2.6))
 	friend.command.set_from(Vector2.ZERO, 0.9, 0.0, false)
@@ -273,7 +292,7 @@ func _in_game() -> void:
 	player.command.look_along(friend.global_position - player.eye_position())
 	await _shoot("figures_downed", 1.0)
 	for id in game.zombies.keys():
-		game._kill_zombie.rpc(id)
+		game._kill_zombie.rpc(id, id % 3 != 0)
 	player.command.look_along(Vector3(0, -0.3, -1))
 	await _shoot("figures_dead", 0.8)
 	game.free()

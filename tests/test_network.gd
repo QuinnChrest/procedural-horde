@@ -138,6 +138,59 @@ func test_impossible_hits_are_rejected() -> void:
 	assert_eq(zombie.hp, GameState.zombie_hp(1))
 
 
+func test_a_client_shoots_through_a_line_and_both_see_heads_open() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var line: Array[Zombie] = []
+	for i in 2:
+		line.append(host.spawn_zombie(0))
+	await wait_until(func() -> bool: return client.zombies.size() == 2 and client.zombies.values().all(func(z: Zombie) -> bool: return not z.is_rising()), 4.0)
+	host.state.players[client_id].weapons = [Shop.new_weapon(&"winter")]
+	host.state.player_changed.emit(client_id)
+	var shooter := client.local_player()
+	for i in 2:
+		line[i].speed = 0.0
+		line[i].hp = 200.0
+		line[i].place(host.players[client_id].global_position + Vector3(0, 0, -1.8 - 0.8 * i))
+	await wait_seconds(0.5)
+	var bodies: Array[Figure] = []
+	for zombie in line:
+		bodies.append(zombie._body)
+		bodies.append(client.zombies[zombie.zombie_id]._body)
+	shooter.command.look_along(client.zombies[line[1].zombie_id].global_position + Vector3.UP * 1.47 - shooter.eye_position())
+	await wait_physics_frames(3)
+	client.pull_trigger(true)
+	await wait_seconds(0.4)
+	assert_eq(host.zombies.size(), 0, "one bullet, two zombies")
+	assert_eq(client.zombies.size(), 0)
+	assert_eq(host.state.players[client_id].headshots, 2)
+	for body in bodies:
+		assert_true(body.is_split)
+
+
+## A bullet hits each zombie once, and no more of them than its gun allows.
+func test_claims_of_more_than_a_bullet_can_do_are_cut_short() -> void:
+	host.state.tick(100.0)
+	host._to_spawn = 0
+	var crowd: Array[Zombie] = []
+	for i in 4:
+		var zombie := host.spawn_zombie(0)
+		zombie.speed = 0.0
+		zombie.hp = 1e6
+		zombie.place(host.players[client_id].global_position + Vector3(0, 0, -1.5 - 0.7 * i))
+		crowd.append(zombie)
+	host.state.players[client_id].weapons = [Shop.new_weapon(&"soldier")]
+	await wait_seconds(0.2)
+	var damage: float = Shop.WEAPONS[&"soldier"].damage
+	client._receive_shot.rpc_id(1, 0.0, 0.0, [[crowd[0].zombie_id, false], [crowd[0].zombie_id, false]])
+	await wait_seconds(0.5)
+	assert_almost_eq(1e6 - crowd[0].hp, damage, 0.1, "once each")
+	client._receive_shot.rpc_id(1, 0.0, 0.0, crowd.map(func(z: Zombie) -> Array: return [z.zombie_id, false]))
+	await wait_seconds(0.3)
+	assert_almost_eq(1e6 - crowd[1].hp, damage * GameMatch.PIERCED, 0.1)
+	assert_eq(crowd[2].hp, 1e6, "no further than its gun allows")
+
+
 func test_a_running_client_cannot_shoot_and_is_seen_running() -> void:
 	host.state.tick(100.0)
 	host._to_spawn = 0
@@ -164,6 +217,55 @@ func test_a_running_client_cannot_shoot_and_is_seen_running() -> void:
 	await wait_seconds(0.6)
 	assert_true(client.players[1].is_running())
 	assert_eq(client.state.players[1].lowered, 1.0)
+
+
+func test_crouching_is_seen_by_the_other_side_and_both_agree_where() -> void:
+	var mine := client.local_player()
+	var theirs := host.players[client_id]
+	var start := mine.global_position
+	mine.bot = CrouchingBot.new()
+	host.local_player().bot = CrouchingBot.new()
+	await wait_seconds(1.0)
+	assert_true(theirs.is_crouching(), "the host sees it")
+	assert_true(client.players[1].is_crouching(), "the client sees the host")
+	assert_false(theirs.is_running())
+	assert_almost_eq(theirs.eye_position().y, mine.eye_position().y, 0.02)
+	assert_between(start.distance_to(mine.global_position), 1.0, Player.CROUCHED * 1.3)
+	mine.bot = StillBot.new()
+	mine.command.set_from(Vector2.ZERO, 0.0, 0.0, false)
+	await wait_seconds(0.6)
+	assert_false(theirs.is_crouching(), "up again")
+	assert_lt(mine.global_position.distance_to(theirs.global_position), 0.1)
+
+
+func test_each_side_sees_the_other_strike() -> void:
+	for pair: Array in [[client, host, client_id], [host, client, 1]]:
+		var striker: GameMatch = pair[0]
+		var watcher: GameMatch = pair[1]
+		striker.swing()
+		assert_lt(striker.local_player()._since_strike, 0.1, "at once")
+		await wait_until(func() -> bool: return watcher.players[pair[2]]._since_strike < GunMotion.STRIKE_TIME, 2.0)
+		assert_lt(watcher.players[pair[2]]._since_strike, GunMotion.STRIKE_TIME, "%d is seen striking" % pair[2])
+
+
+## Teammates see an empty gun reloaded differently from a part-full one.
+func test_each_side_sees_whether_a_reload_is_of_an_empty_gun() -> void:
+	for pair: Array in [[host, client, 1], [client, host, client_id]]:
+		var shooter: GameMatch = pair[0]
+		var watcher: GameMatch = pair[1]
+		for is_dry: bool in [false, true]:
+			shooter.local_player().command.pitch = 1.0
+			var shots: int = shooter.local_player().state().weapon().mag if is_dry else 2
+			for i in shots:
+				shooter.pull_trigger(true)
+				await wait_seconds(0.2)
+			if shooter.local_player().state().action.get("kind") != &"reload":
+				shooter.request(&"reload")
+			var seen: Player = watcher.players[pair[2]]
+			await wait_until(func() -> bool: return seen._gun.reloading > 0.0, 2.0)
+			assert_gt(seen._gun.reloading, 0.0, "seen reloading")
+			assert_eq(seen._gun.is_dry, is_dry, "%d" % pair[2])
+			await wait_until(func() -> bool: return seen._gun.reloading < 0.0 and shooter.local_player().state().action.is_empty(), 4.0)
 
 
 func test_client_purchase_reaches_everyone() -> void:
@@ -219,3 +321,13 @@ class ClimbingBot extends Bot:
 	func think(player: Player, game: GameMatch) -> void:
 		player.command.move = Vector2.ZERO
 		_walk(player, game, goal)
+
+
+class CrouchingBot extends Bot:
+	func think(player: Player, _game: GameMatch) -> void:
+		player.command.set_from(Vector2(0, -1), 0.0, 0.0, true, true)
+
+
+class StillBot extends Bot:
+	func think(_player: Player, _game: GameMatch) -> void:
+		pass

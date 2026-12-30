@@ -14,6 +14,9 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 - Rounds, 24 weapons of which each map has its own few, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, five ways of walking (one drags a leg), some with an arm missing, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
+- Reloads that suit each gun and whether it is empty, butt strokes and pistol whips, all of which teammates see too
+- High-caliber guns that shoot through several zombies, and heads that split open on a killing headshot
+- Crouching, switched on and off with Ctrl or C
 - Running puts the gun down, so nobody can shoot until they slow to a walk. Your gun and view sway when walking, and more when running
 - Zombies dig themselves out of the ground, in earth, snow or tarmac, and climb over window sills one at a time
 - Downing and reviving; co-op for up to four over the network
@@ -47,6 +50,8 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 | Character models, hands and zombie swings | Automatic tests and screenshots, and a person in the gun range: looking good. Co-op view **not** yet judged by a person |
 | Zombie walks redrawn on 2026-12-28, the leg-dragger and missing arms | Automatic tests and screenshots, and a person in the gun range on 2026-12-28: good |
 | No shooting while running, the lowered gun, and sway | Automatic tests, also between two peers, and a person in the gun range on 2026-12-28: good. Whether it makes the game harder is **not** yet judged |
+| Reloads, melee and crouching (2026-12-30) | Automatic tests: hands and wrists on all 24 guns through every reload and strike, and crouching and strikes seen between two peers. Screenshots, moment by moment. A person tried them in the gun range on 2026-12-30: "looks good" |
+| Shooting through zombies, and heads splitting (2026-12-30) | Automatic tests, also between two peers, and screenshots. It makes seven guns stronger against crowds and earn more points. A person tried a run with the Long Goodbye on 2026-12-30: "lgtm". The balance of the others is **not** yet judged, and splitting has no sound of its own |
 | Changing the controls | Automatic tests and screenshots. **Not** yet tried by a person |
 | Zombies digging out and climbing in | Automatic tests, and screenshots of all three themes. Digging out delays each zombie by 1.4 seconds; climbing takes as long as before. **Not** yet judged by a person |
 | Co-op | Two copies on one PC, played by bots. **Not** two PCs, the internet, or people |
@@ -90,6 +95,7 @@ Suggestions, not decisions. Roughly in order of value:
 | Which guns a map can have | `WALL_GUNS` and `COFFIN_GUNS` in `scripts/rules/shop.gd` (raise `VERSION`) |
 | How guns look, sit in view, kick and move | `scripts/weapons/gun_designs.gd`, `more_gun_designs.gd` |
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
+| How many zombies a bullet goes through | `pierce` in `scripts/rules/shop.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
 | Size, rooms and names of a theme, and which furniture its rooms get | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
 | How rooms are furnished | `scripts/map/furnisher.gd` (raise `VERSION`) |
@@ -101,7 +107,8 @@ Suggestions, not decisions. Roughly in order of value:
 | How zombies and players behave | `scripts/actors/zombie.gd`, `player.gd` |
 | Bodies, clothes, colours | `scripts/actors/outfits.gd` |
 | How characters stand, walk, swing, climb and dig themselves out | `scripts/actors/figure.gd` |
-| Where hands hold each gun | `grip`, `support` and `fetch` in `scripts/weapons/gun_designs.gd` |
+| When things happen in a reload or a strike | `scripts/weapons/gun_motion.gd` |
+| Where hands hold each gun | `grip`, `support`, `fetch`, `swing` and `rack` in `scripts/weapons/gun_designs.gd` |
 | Settings, and what they start at | `scripts/game/view_settings.gd`, `scripts/ui/settings_list.gd` |
 | Actions, and the keys they start with | `scripts/game/controls.gd` |
 | How the crosshair is drawn, and what it starts as | `scripts/ui/crosshair.gd` |

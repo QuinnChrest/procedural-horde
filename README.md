@@ -10,7 +10,8 @@ Built with Godot 4.8.
 - **Leaderboard server:** see [server/README.md](server/README.md). Set its address as `server_url` in `project.godot`; empty means scores stay on this PC.
 - **Gun range:** the "Gun range" button in the menu, or `godot --path . -- --range`. Every gun to pick up and shoot, with no rounds. A mirror shows you as teammates see you, and there are harmless zombies in every outfit, one of each walk and one short of an arm, to look at.
 - **Screenshots of the guns:** `godot --audio-driver Dummy --path . res://tools/gun_shots.tscn` writes to `screenshots/`. Add `-- sheets`, `hands`, `map` or names of guns, such as `goose`, for only those.
-- **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game` or `range` for only those.
+- **Reloads and strikes, moment by moment:** `godot --audio-driver Dummy --path . res://tools/motion_shots.tscn` writes a sheet for each gun to `screenshots/`. Add `-- dry`, `kept`, `strike`, `crouch` or names of guns for only those.
+- **Screenshots of the characters:** `godot --audio-driver Dummy --path . res://tools/figure_shots.tscn` writes to `screenshots/`. Add `-- zombies`, `players`, `hands`, `running`, `game`, `range` or `split` for only those.
 - **Screenshots:** `godot --audio-driver Dummy --path . res://tools/screenshots.tscn` writes to `screenshots/`. Add `-- hospital`, `station` or `farm` for every room of one theme, or the name of a plot, such as `silo`, `courtyard` or `plane`, for one of its floor plans. The window stays out of sight.
 - **Screenshots of the rooms:** `godot --audio-driver Dummy --path . res://tools/room_shots.tscn -- kitchen barn` shows each kind of room on six maps, without the gun or HUD. Name a theme or plot instead for every room of one map and views from outside, and add a number to skip that many maps.
 
@@ -160,6 +161,8 @@ the same one, and each player has their own jacket and cap colour, on teammates 
   with its position, and lands at `Zombie.WINDUP`, when the host deals the damage.
 - Zombies dig themselves out of the ground where they spawn (`Figure.rise`, `burrow.gd`), for `Zombie.RISE_TIME`.
   They can be shot meanwhile. `Zombie.place` puts one straight on its feet, which tests rely on.
+- A killing headshot opens the head down the middle (`Figure.split_head`). The halves are cut from the same shapes as the
+  whole head (`BodyShaper.half`), so any new head splits too. The host says so when it announces the death.
 - They climb through an open window one at a time. Between `FRAME_FROM` and `FRAME_TO` nothing may turn or push
   them, or they would catch on the posts. The climb (`Figure.CLIMB`) is posed from where the zombie is, not from
   a clock, so it needs no network messages and changes no speeds.
@@ -179,6 +182,24 @@ arrive out of step. Whether a teammate is running is sent along with their posit
 
 Your gun and view sway as you walk, and more as you run (`SWAY` and `HEAD_SWAY` in `player.gd`), in time with the
 footsteps. The view never turns away from where you aim, so shots still land on the crosshair.
+
+Ctrl or C crouches, and pressed again stands you back up. Crouching lowers your eyes by `Figure.CROUCH_DROP` and slows you to `Player.CROUCHED`. You can
+shoot, reload and strike while crouched, but not run. It has no effect on zombies.
+
+## Reloads, bullets and melee
+
+`gun_motion.gd` says what happens when in a reload or a blow, and `gun_model.gd` moves the gun, its parts and the hands to
+match, the same way in your own view, a teammate's and the mirror. A reload depends on the kind of gun (`reload.kind` in
+`HANDLING`) and on whether it was fired until empty: an empty magazine drops to the floor and the bolt is worked afterwards,
+while a part-full one is taken out by hand and kept. Shells go in one at a time, revolvers take a speedloader, and
+double barrels break open. It always fits the time the rules give the reload, so faster reloads only look faster.
+
+High calibers go through several zombies: `pierce` in `shop.gd` says how many, from 2 for the Old Soldier to 5 for the
+Long Goodbye, and each one takes a quarter of what is left of the damage (`GameMatch.PIERCED`). Walls stop every bullet. The
+host cuts a shot down to what its gun can do, and counts each zombie once.
+
+Guns with a stock hit with the butt, and pistols are swung in one hand. The host tells the others when somebody strikes.
+Both are only for show: reach, damage and timing are in `game_state.gd` and `game_match.gd`.
 
 ## Controls
 
