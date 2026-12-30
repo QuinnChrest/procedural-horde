@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated 2026-12-29. Update this when something is finished, tested or decided.
+Last updated 2026-12-30. Update this when something is finished, tested or decided.
 
 ## Working
 
@@ -8,7 +8,9 @@ Last updated 2026-12-29. Update this when something is finished, tested or decid
 - Three map themes, each with four palettes: farm, hospital and polar station. Custom maps can be of a chosen type
 - Three kinds of farm, with L-shaped rooms, stalls, hedges and double doors: a great barn, a silo yard and a corn maze
 - Three kinds of hospital (courtyard, open ward, collapsed corridor) and of station (crashed plane, radar dome, containers)
-- An upper floor on every map, with two flights of stairs: farmhouse bedrooms, a hospital ward, or the top of the science hut
+- Rooms furnished for what they are, as if left in a hurry: furniture along the walls, at most one centrepiece, and small things on walls, floors and tables. Yards, bays and outside walls are dressed too
+- An upper floor on every map, with two flights of stairs: farmhouse bedrooms, a hospital ward, or the top of the science hut. Zombies come in through one or two boarded windows up there, by a storm-felled tree, a fire escape or a snowdrift. Every other window, on both floors, is real glass between a room and the outside
+- Thick fog round the edge of every map, in the colour of its sky, in place of distant scenery
 - Rounds, 24 weapons of which each map has its own few, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, five ways of walking (one drags a leg), some with an arm missing, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
@@ -35,7 +37,10 @@ Last updated 2026-12-29. Update this when something is finished, tested or decid
 | Map generation | Automatic checks on 2,000 maps |
 | The three kinds of farm | Automatic tests, including zombies chasing into every room, and screenshots. Floor area, windows and door prices are close to the old farms'. A person played them on 2026-12-28: they played well. Difficulty was not judged separately |
 | The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. A person played a hospital on 2026-12-28 and found the ambulance far too small and the parking lines senseless; both have been redone since. **Not** otherwise judged by a person |
-| Upper floors and stairs | Automatic tests: 2,000 maps, zombies chasing into every room upstairs, walking, shooting and co-op across floors. Screenshots of all nine plots. They add 15 to 30% more floor, two or three doors and no windows. Played by a person on 2026-12-29: "It felt good". Which themes were played was not noted, nor whether narrow stairs make upstairs too good a place to hold out |
+| Upper floors and stairs | Automatic tests: 2,000 maps, zombies chasing into every room upstairs, walking, shooting and co-op across floors. Screenshots of all nine plots. They add 15 to 30% more floor, and two or three doors. Played by a person on 2026-12-29: "It felt good". Which themes were played was not noted |
+| Windows upstairs, and the ways up to them (2026-12-30) | Added because a person who played saw that upstairs could be held by opening one flight only. Automatic tests: 2,000 maps, and a crowd up every way in on one map of each plot. Screenshots of all nine plots. Farmhouses that face the yard often have room for one window only. A person played it with plain ladders, and wanted a reason for zombies to get in there, so the tree, fire escape and snowdrift replaced them. Those are **not** yet played by a person |
+| Fog at the edge, and windows to look through (2026-12-30) | A person saw that windows outside had none inside, so false windows are gone, and so is the hospital's top storey, which had no rooms. An automatic test looks through every window on three maps of each plot. Screenshots of all nine plots. Windows take the GPU at most about 0.05 ms, and the fog the GPU about 0.05 ms more, at 1920x1080 (RTX 5070 Ti). **Not** yet judged by a person |
+| Furnished rooms and exteriors (2026-12-30) | Automatic tests: 2,000 maps for what each room needs, free floor in front, no dead ends and no more than 42% of a room filled; two maps of each plot for spots zombies cannot reach, and 15 more of each once by hand; zombies chasing into every room. Screenshots of all nine plots. Indoor floors are 20 to 29% full on average, but small wards, pharmacies, theatres, laboratories and bunk rooms reach 36 to 40%. Zombies now walk to the player's side of furniture that stands free. A frame takes the GPU about 5% longer and the CPU 0.03 to 0.5 ms longer than before (RTX 5070 Ti), with about 1.6 times the draw calls; the maze went from 745 to 2,139. A person played it on 2026-12-30: "I like how this feels". Whether fuller rooms are harder is **not** yet judged: there are about 58 pieces on a map where there were 10 |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | The 16 guns added after the first eight, and drawing guns per map | Automatic tests and screenshots. Their damage was set close to the first eight by arithmetic. **Not** yet played or judged by a person, nor their borrowed sounds |
@@ -67,14 +72,15 @@ Last updated 2026-12-29. Update this when something is finished, tested or decid
 
 Suggestions, not decisions. Roughly in order of value:
 
-1. **Play upstairs on every theme and into later rounds,** to judge whether holding the stairs makes rounds too easy.
-2. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
-3. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
-4. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
+1. **Play upstairs into later rounds,** to judge whether the windows there stop anyone from holding out, without making it too hard.
+2. **Play a small ward, theatre or bunk room in later rounds,** to judge whether the fullest rooms are too tight.
+3. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
+4. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
+5. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
    and include the licence notices described in ASSETS.md.
-5. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
-6. **Music,** as CC0 recordings.
-7. **Easier joining,** such as invite codes, so hosts need not forward a port.
+6. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
+7. **Music,** as CC0 recordings.
+8. **Easier joining,** such as invite codes, so hosts need not forward a port.
 
 ## Where to change things
 
@@ -85,7 +91,9 @@ Suggestions, not decisions. Roughly in order of value:
 | How guns look, sit in view, kick and move | `scripts/weapons/gun_designs.gd`, `more_gun_designs.gd` |
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
-| Size, rooms, names and furniture of a theme | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
+| Size, rooms and names of a theme, and which furniture its rooms get | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
+| How rooms are furnished | `scripts/map/furnisher.gd` (raise `VERSION`) |
+| How furniture and small things look | `scripts/map/themes/farm_furniture.gd` and so on; shared shapes in `scripts/map/furniture.gd` |
 | Where the upper floor goes | `storey()` in each theme's plan; its stairs are in `scripts/map/map_generator.gd` (raise `VERSION`) |
 | Doors, windows, shops on maps | `scripts/map/map_generator.gd` (raise `VERSION`) |
 | Colours, lighting, how a theme looks | Its look, such as `scripts/map/themes/farm_look.gd`. Changing `LOOKS` alters maps |

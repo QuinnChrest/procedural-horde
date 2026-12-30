@@ -13,18 +13,28 @@ const TUNNEL := 3
 const DOME := 5
 ## Huts, with the room at either end.
 const HUTS := {&"living": [&"bunks", &"mess"], &"science": [&"lab", &"radio"]}
-## What may stand in each kind of room, as [kind, length in cells].
-const PROPS := {
-	&"pad": [[&"snowcat", 2], [&"sled", 2], [&"drums", 1], [&"crates", 1], [&"fuel_tank", 2]],
-	&"depot": [[&"container", 2], [&"container", 2], [&"drums", 1], [&"crates", 1], [&"sled", 2]],
-	&"ice": [[&"wreckage", 1], [&"wreckage", 1], [&"engine", 2], [&"drums", 1]],
-	&"fuselage": [[&"seats", 1], [&"seats", 1], [&"crates", 1]],
-	&"tunnel": [[&"crates", 1], [&"drums", 1], [&"suits", 1]],
-	&"bunks": [[&"bunk", 2], [&"bunk", 2], [&"suits", 1], [&"heater", 1]],
-	&"mess": [[&"table", 2], [&"heater", 1], [&"stores", 2], [&"crates", 1]],
-	&"lab": [[&"bench", 2], [&"ice_cores", 2], [&"specimen", 1], [&"specimen", 1]],
-	&"radio": [[&"console", 2], [&"server", 1], [&"bench", 2], [&"heater", 1]],
-	&"generator": [[&"genset", 2], [&"fuel_tank", 2], [&"drums", 1], [&"crates", 1]],
+## What stands in each kind of room: see MapPlan.sets_for.
+const SETS := {
+	&"pad": {loose = [[&"snowcat", 2, 1]],
+		may = [[[&"fuel_tank", 2], [&"drums", 1]], [[&"sled", 2], [&"crates", 1]], [[&"drums", 1], [&"drums", 1]], [[&"crates", 1], [&"crates", 1]], [[&"sled", 2]]]},
+	&"depot": {may = [[[&"crates", 1], [&"drums", 1]], [[&"sled", 2]], [[&"crates", 1]]]},
+	&"ice": {loose = [[&"wreckage", 1, 1], [&"wreckage", 1, 1], [&"engine", 2, 1]], may = [[[&"crates", 1]], [[&"wreckage", 1]], [[&"drums", 1]]]},
+	&"fuselage": {must = [[[[&"jump_seats", 2]], [[&"cargo", 1]]]],
+		may = [[[&"jump_seats", 2]], [[&"cargo", 1]], [[&"cargo", 1], [&"crates", 1]]]},
+	&"tunnel": {may = [[[&"suits", 1], [&"boots", 1]], [[&"crates", 1], [&"crates", 1]], [[&"sled", 2]], [[&"drums", 1]], [[&"suits", 1]]]},
+	&"bunks": {must = [[[[&"bunk", 2], [&"foot_lockers", 1], [&"bunk", 2]], [[&"bunk", 2], [&"foot_lockers", 1]], [[&"bunk", 2]], [[&"foot_lockers", 1]]]],
+		may = [[[&"bunk", 2]], [[&"desk", 1], [&"books", 1]], [[&"desk", 1]], [[&"heater", 1]], [[&"suits", 1]], [[&"books", 1]]]},
+	&"mess": {middle = [[&"table", 2, 1]],
+		must = [[[[&"cooker", 1], [&"galley", 2], [&"fridge", 1]], [[&"cooker", 1], [&"galley", 2]], [[&"cooker", 1], [&"fridge", 1]], [[&"cooker", 1]]]],
+		may = [[[&"stores", 2]], [[&"heater", 1]], [[&"stores", 2], [&"crates", 1]], [[&"books", 1]], [[&"crates", 1]]]},
+	&"lab": {middle = [[&"specimen", 1, 1]],
+		must = [[[[&"bench", 2], [&"microscope", 1]], [[&"bench", 2]], [[&"microscope", 1]]]],
+		may = [[[&"ice_cores", 2]], [[&"freezer", 1], [&"desk", 1]], [[&"specimen", 1], [&"specimen", 1]], [[&"freezer", 1]], [[&"bench", 2]]]},
+	&"radio": {must = [[[[&"console", 2], [&"server", 1]], [[&"console", 2]], [[&"server", 1]]]],
+		may = [[[&"server", 1], [&"batteries", 1]], [[&"map_table", 2]], [[&"heater", 1]], [[&"desk", 1]], [[&"server", 1], [&"server", 1]], [[&"books", 1]]]},
+	&"generator": {middle = [[&"genset", 2, 1]],
+		must = [[[[&"fuel_tank", 2], [&"switchgear", 1]], [[&"switchgear", 1]]]],
+		may = [[[&"workbench", 2]], [[&"drums", 1]], [[&"batteries", 1]], [[&"crates", 1]]]},
 }
 ## What the plans here place themselves, as [kind, cells across, cells deep].
 const FIXTURES := [[&"radome", DOME, DOME], [&"stack", 2, 1], [&"stack_lamp", 2, 1]]
@@ -40,8 +50,8 @@ func open_kinds() -> Array:
 	return [&"pad", &"depot", &"ice"]
 
 
-func props_for(kind: StringName) -> Array:
-	return PROPS[kind]
+func sets_for(kind: StringName) -> Dictionary:
+	return SETS[kind]
 
 
 func through() -> Array:
@@ -77,9 +87,6 @@ func draw() -> void:
 			_draw_dome()
 		&"containers":
 			_draw_containers()
-	for room in _layout.rooms.size():
-		if _layout.kinds[room] in [&"bunks", &"mess", &"lab", &"radio", &"generator"] and _rng.chance(0.6):
-			_add_nook(room)
 	_turn_at_random()
 
 

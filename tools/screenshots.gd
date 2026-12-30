@@ -158,6 +158,9 @@ func _shoot_map(prefix: String) -> void:
 		var room := game.layout.rooms[i]
 		var blocked := game.layout.blocked_cells()
 		var corners := [room.position, room.end - Vector2i.ONE, Vector2i(room.end.x - 1, room.position.y), Vector2i(room.position.x, room.end.y - 1)]
+		# Furniture may fill every corner.
+		for n in room.get_area():
+			corners.append(room.position + Vector2i(n % room.size.x, n / room.size.x))
 		corners = corners.filter(func(cell: Vector2i) -> bool: return not blocked.has(cell) and not game.layout.is_stair(cell))
 		var at := MapLayout.cell_center(corners[0])
 		player.teleport(at)

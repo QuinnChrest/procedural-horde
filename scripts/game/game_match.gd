@@ -25,6 +25,8 @@ const CLOCK_INTERVAL := 0.5
 const LOAD_TIMEOUT := 15.0
 const RANGE := 60.0
 const MELEE_RANGE := 2.1
+## Metres that a window on another floor than the player counts as further away.
+const OTHER_FLOOR := 8.0
 const HEADSHOT_MULTIPLIER := 2.0
 ## How far a peer's view of a zombie may trail the host's when judging a shot.
 const HIT_TOLERANCE := 1.6
@@ -40,6 +42,8 @@ var zombies: Dictionary[int, Zombie] = {}
 ## Zombies sent back to a window for getting nowhere. Should stay near zero.
 var relocations := 0
 var _window_by_edge: Dictionary[Vector3i, int] = {}
+## The windows upstairs.
+var _upper_windows: Array[int] = []
 var _ready_peers: Dictionary[int, bool] = {}
 var _waited := 0.0
 var _is_finished := false
@@ -61,6 +65,8 @@ func setup(new_config: Dictionary) -> void:
 	nav = NavGrid.new(layout)
 	for i in layout.windows.size():
 		_window_by_edge[layout.windows[i].edge] = i
+		if MapLayout.is_upstairs(layout.windows[i].outside):
+			_upper_windows.append(i)
 	for id: int in config.names:
 		state.add_player(id, config.names[id])
 
@@ -173,11 +179,9 @@ func is_edge_boarded(edge: Vector3i) -> bool:
 
 ## Id of the window this point is inside, or -1.
 func window_near(point: Vector3) -> int:
-	if point.y > MapLayout.STOREY / 2:
-		return -1
 	for i in layout.windows.size():
 		var center := MapLayout.edge_center(layout.windows[i].edge)
-		if Vector2(center.x - point.x, center.z - point.z).length() < 0.55:
+		if absf(center.y - point.y) < MapLayout.STOREY / 2 and Vector2(center.x - point.x, center.z - point.z).length() < 0.55:
 			return i
 	return -1
 
@@ -192,10 +196,10 @@ func window_offset(id: int, point: Vector3) -> Vector2:
 
 ## Id of the open window whose frame a body at this point is in, or -1.
 func frame_at(point: Vector3) -> int:
-	# All windows are on the ground. Someone may be walking about over one.
-	if point.y > MapLayout.STOREY / 2:
-		return -1
 	for id in layout.windows.size():
+		# Someone may be walking about over or under it.
+		if absf(MapLayout.edge_center(layout.windows[id].edge).y - point.y) > MapLayout.STOREY / 2:
+			continue
 		var offset := window_offset(id, point)
 		if offset.x > Zombie.FRAME_FROM and offset.x < Zombie.FRAME_TO and absf(offset.y) < 0.65:
 			return id if state.windows[id] == 0 else -1
@@ -210,6 +214,37 @@ func is_frame_taken(id: int, zombie: Zombie) -> bool:
 			continue
 		var ahead := window_offset(id, other.global_position).x - along
 		if ahead < Zombie.FRAME_GAP and (ahead > 0.0 or (ahead == 0.0 and other.zombie_id < zombie.zombie_id)):
+			return true
+	return false
+
+
+## Id of the window upstairs whose way up or ledge is at this point, at any height, or -1.
+func ramp_at(point: Vector3) -> int:
+	for id in _upper_windows:
+		var offset := window_offset(id, point)
+		if offset.x > Zombie.RAMP_FOOT - 0.1 and offset.x < 0.0 and absf(offset.y) < 0.75:
+			return id
+	return -1
+
+
+## The place on the way up to a window that is this many metres past it, so before it.
+func ramp_point(id: int, along: float) -> Vector3:
+	var window := layout.windows[id]
+	var inward := Vector3(window.inside.x - window.outside.x, 0, window.inside.y - window.outside.y)
+	var at := MapLayout.edge_center(window.edge) + inward * along
+	at.y = MapLayout.STOREY * clampf(inverse_lerp(Zombie.RAMP_FOOT, Zombie.RAMP_TOP, along), 0.0, 1.0)
+	return at
+
+
+## True when another zombie is so close ahead on the way up that there is no room yet.
+func is_ramp_taken(id: int, zombie: Zombie) -> bool:
+	var along := window_offset(id, zombie.global_position).x
+	for other: Zombie in zombies.values():
+		var at := other.global_position
+		if other == zombie or at.y <= 0.0 or ramp_at(at) != id:
+			continue
+		var ahead := window_offset(id, at).x - along
+		if ahead < Zombie.RAMP_GAP and (ahead > 0.0 or zombie.global_position.y <= 0.0 or (ahead == 0.0 and other.zombie_id < zombie.zombie_id)):
 			return true
 	return false
 
@@ -300,14 +335,17 @@ func _spawn_wave(delta: float) -> void:
 		spawn_zombie(_pick_window())
 
 
-## A random window near a random standing player, in the rooms opened so far.
+## A random window near a random standing player, in the rooms opened so far. Those on
+## the player's own floor count as nearer.
 func _pick_window() -> int:
 	var open := layout.open_rooms(state.doors_open)
 	var options := range(layout.windows.size()).filter(func(i: int) -> bool: return open.has(layout.windows[i].room))
 	var standing := players.values().filter(func(p: Player) -> bool: return p.state().is_up())
 	if not standing.is_empty():
 		var from: Vector3 = standing[state.rng.randi_range(0, standing.size() - 1)].global_position
-		var distance := func(i: int) -> float: return from.distance_squared_to(MapLayout.edge_center(layout.windows[i].edge))
+		var distance := func(i: int) -> float:
+			var at := MapLayout.edge_center(layout.windows[i].edge)
+			return from.distance_to(at) + (OTHER_FLOOR if absf(from.y - at.y) > MapLayout.STOREY / 2 else 0.0)
 		options.sort_custom(func(a: int, b: int) -> bool: return distance.call(a) < distance.call(b))
 		options = options.slice(0, 4)
 	return options[state.rng.randi_range(0, options.size() - 1)]
@@ -566,6 +604,8 @@ func _kill_zombie(id: int) -> void:
 	var from := zombie.global_transform
 	var is_buried := zombie.is_buried()
 	var past := window_offset(zombie.frame, from.origin).x if zombie.frame != -1 else -1.0
+	# On the way up to a window it falls back down the slope.
+	var is_on_ramp := from.origin.y > 0.0 and past <= 0.0 and ramp_at(from.origin) != -1
 	zombie_killed.emit(from.origin)
 	var body := zombie.release_body()
 	zombie.queue_free()
@@ -579,7 +619,7 @@ func _kill_zombie(id: int) -> void:
 		tween.tween_callback(body.queue_free)
 		return
 	# One already half through a window tumbles in on its face, not back through the wall.
-	tween.tween_property(body, ^"rotation:x", -1.5 if past > 0.0 else 1.5, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(body, ^"rotation:x", -1.5 if past > 0.0 else (2.1 if is_on_ramp else 1.5), 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	# Rests on its back instead of halfway into the floor.
 	tween.parallel().tween_property(body, ^"position:y", from.origin.y + 0.12, 0.35)
 	tween.parallel().tween_method(body.go_limp, 0.0, 1.0, 0.45)

@@ -23,6 +23,8 @@ const UP := Vector2i(0, 100)
 const STOREY := 3.2
 ## Cells in a flight of stairs.
 const FLIGHT := 3
+## Cells on the ground from a window upstairs to the foot of the way up, which is in the last.
+const RAMP := 4
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 
 var map_seed := 0
@@ -55,7 +57,9 @@ var edges: Dictionary[Vector3i, int] = {}
 var doors: Array[Dictionary] = []
 ## Free gaps between rooms. Each: {edge, edges, rooms: [a, b]}.
 var doorways: Array[Dictionary] = []
-## Where zombies break in. Each: {edge, inside, outside, room, spawn}.
+## Where zombies break in. Each: {edge, inside, outside, room, spawn}. Those upstairs also
+## have a ramp: the cells on the ground under the way up to them, from the wall out. Then
+## outside is the ledge at the top, and spawn is past the foot.
 var windows: Array[Dictionary] = []
 ## Flights of stairs, shut in by walls. Each: {cells, dir, foot, landing, rooms: [below, above]}.
 ## The cells climb towards dir and belong to the room above, as does the hole over them.
@@ -64,8 +68,8 @@ var stairs: Array[Dictionary] = []
 var stations: Array[Dictionary] = []
 ## The guns the Lucky Coffin can offer on this map.
 var coffin: Array[StringName] = []
-## Things in the way. Each: {kind, cells}, with one or two cells in a row, or the
-## whole square, row by row, for a big one.
+## Things in the way. Each: {kind, cells, wall}, with all the cells of its rectangle. The wall
+## is the way to the wall behind it, or zero for something that stands free.
 var props: Array[Dictionary] = []
 ## The open side of the map, and what grows on each side, in the order of DIRS.
 var front := Vector2i.ZERO

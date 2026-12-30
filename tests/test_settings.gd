@@ -270,3 +270,22 @@ func test_hits_show_on_any_crosshair_colour() -> void:
 		crosshair.is_hit = true
 		var shown := crosshair.shown_color()
 		assert_gt(absf(shown.r - color.r) + absf(shown.g - color.g) + absf(shown.b - color.b), 0.9, str(color))
+
+
+## The help on the hidden Controls tab once made it so tall that Leave was off the screen.
+func test_the_pause_menu_fits_on_the_screen() -> void:
+	var game := GameMatch.new()
+	game.show_hud = false
+	game.setup({seed = 3, date = "2027-01-01", daily = false, names = {1: "Tester"}})
+	add_child(game)
+	var panel := RunPanel.new()
+	add_child(panel)
+	for is_solo: bool in [true, false]:
+		panel.open_pause(game, is_solo)
+		for tab in panel._settings.get_tab_count():
+			panel._settings.current_tab = tab
+			await wait_process_frames(2)
+			var column := panel._title.get_parent() as Control
+			assert_lt(column.get_combined_minimum_size().y, float(ProjectSettings.get_setting("display/window/size/viewport_height")) - 40.0, "tab %d" % tab)
+	panel.free()
+	game.free()

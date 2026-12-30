@@ -29,12 +29,21 @@ const FRAME_TO := 0.42
 ## Zombies climb in one at a time, at least this far apart.
 const FRAME_GAP := 0.7
 const CLIMB_PACE := 0.7
+## Metres past a window upstairs, so before it, at which the way up starts and ends.
+const RAMP_FOOT := -5.2
+const RAMP_TOP := -1.0
+## How far apart they climb it, over the ground.
+const RAMP_GAP := 0.9
+## How far to the sides of the middle of a ledge there is room.
+const LEDGE := 0.4
 
 var zombie_id := 0
 var hp := 100.0
 var speed := 1.5
 ## The open window it is climbing through, or -1.
 var frame := -1
+## The window upstairs that it is on the way up to, or -1.
+var ramp := -1
 var _match: GameMatch
 var _path: Array[Vector2i] = []
 var _repath := 0.0
@@ -81,6 +90,7 @@ func place(at: Vector3) -> void:
 	_idle = 0.0
 	_path.clear()
 	frame = -1
+	ramp = -1
 	_rising = -1.0
 	_climbing = 0.0
 	reset_physics_interpolation()
@@ -194,6 +204,7 @@ func _fit_capsule() -> void:
 
 func _physics_process(delta: float) -> void:
 	frame = _match.frame_at(global_position)
+	ramp = _match.ramp_at(global_position) if global_position.y > 0.0 and global_position.y < MapLayout.STOREY - 0.01 else -1
 	if _match.is_host():
 		if not is_rising() and not _match.state.is_over():
 			_think(delta)
@@ -208,6 +219,10 @@ func _think(delta: float) -> void:
 	_repath -= delta
 	var target := _match.nearest_standing_player(global_position)
 	if target == null:
+		return
+	if ramp != -1:
+		_climb_up(delta)
+		_watch_for_stuck(delta)
 		return
 	var to_target := target.global_position - global_position
 	to_target.y = 0
@@ -227,6 +242,15 @@ func _think(delta: float) -> void:
 			start_swing(0.0)
 		_idle = 0.0
 	elif frame == -1:
+		var next := _next_ramp()
+		if next != -1:
+			var foot := _match.ramp_point(next, RAMP_FOOT)
+			if _match.is_ramp_taken(next, self):
+				_idle = 0.0
+			elif _flat_distance(foot) < 0.12:
+				# From here on _climb_up takes over.
+				global_position = foot + Vector3.UP * 0.01
+				return
 		steer = _walk(target.global_position)
 	if frame != -1:
 		_climb_in(delta)
@@ -237,6 +261,7 @@ func _think(delta: float) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 	global_position.y = _match.layout.floor_at(global_position)
+	_stay_on_ledge()
 	_watch_for_stuck(delta)
 
 
@@ -259,6 +284,44 @@ func _climb_in(delta: float) -> void:
 	_path.clear()
 
 
+## The window whose way up is next on its way, once it is close, or -1.
+func _next_ramp() -> int:
+	if _path.is_empty() or global_position.y > 0.0:
+		return -1
+	var id := _match.ramp_at(MapLayout.cell_center(_path[0]))
+	var is_next: bool = id != -1 and _path.size() > 1 and _path[1] == _match.layout.windows[id].outside
+	return id if is_next and _flat_distance(_match.ramp_point(id, RAMP_FOOT)) < 4.0 else -1
+
+
+func _flat_distance(point: Vector3) -> float:
+	return Vector2(point.x - global_position.x, point.z - global_position.z).length()
+
+
+## Up the slope, behind whoever is ahead. The way in starts from the ledge at the top.
+func _climb_up(delta: float) -> void:
+	var window := _match.layout.windows[ramp]
+	_face(Vector3(window.inside.x - window.outside.x, 0, window.inside.y - window.outside.y))
+	_path.clear()
+	if _match.is_ramp_taken(ramp, self):
+		_idle = 0.0
+		return
+	var slope := Vector2(RAMP_TOP - RAMP_FOOT, MapLayout.STOREY)
+	var pace := speed * CLIMB_PACE * delta * slope.x / slope.length()
+	global_position = _match.ramp_point(ramp, minf(_match.window_offset(ramp, global_position).x + pace, RAMP_TOP))
+
+
+## Nothing may push a body off a ledge.
+func _stay_on_ledge() -> void:
+	var id := _match.ramp_at(global_position)
+	if id == -1 or global_position.y < MapLayout.STOREY / 2:
+		return
+	var window := _match.layout.windows[id]
+	var inward := Vector3(window.inside.x - window.outside.x, 0, window.inside.y - window.outside.y)
+	var offset := _match.window_offset(id, global_position)
+	global_position += inward * (maxf(offset.x, RAMP_TOP) - offset.x)
+	global_position += Vector3(-inward.z, 0, inward.x) * (clampf(offset.y, -LEDGE, LEDGE) - offset.y)
+
+
 func _can_touch(target: Player) -> bool:
 	return _match.nav.can_touch(global_position, target.global_position, _match.is_edge_boarded)
 
@@ -271,7 +334,7 @@ func _walk(goal: Vector3) -> Vector3:
 		_face(goal - global_position)
 		return _direction_to(goal)
 	if _path.is_empty() or _repath <= 0.0:
-		_path = _match.nav.find_path(here, layout.cell_at(goal))
+		_path = _match.nav.find_path(here, _match.nav.open_cell_at(goal))
 		_repath = REPATH_INTERVAL
 		# Skip ahead to the furthest corner that can be walked to directly.
 		while _path.size() > 1 and _match.nav.is_clear(global_position, layout.stand_point(_path[1]), RADIUS):
@@ -283,6 +346,10 @@ func _walk(goal: Vector3) -> Vector3:
 	if _path.size() == 1 and _match.nav.can_touch(global_position, goal, _match.is_edge_boarded):
 		_face(goal - global_position)
 		return _direction_to(goal)
+	if _path[0] == here and _next_ramp() != -1:
+		var foot := _match.ramp_point(_next_ramp(), RAMP_FOOT)
+		_face(MapLayout.cell_center(here) - foot)
+		return _direction_to(foot)
 	if _path[0] == here and _path.size() > 1:
 		var step := MapLayout.flat(_path[1]) - MapLayout.flat(here)
 		var window := _match.window_on(MapLayout.edge_between(here, _path[1]))

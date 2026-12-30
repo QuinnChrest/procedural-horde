@@ -43,7 +43,16 @@ func _start_round() -> void:
 	heard.clear()
 
 
-func _place_zombie(offset: Vector3) -> Zombie:
+## Stands a zombie this far from the player, on whichever side has clear floor.
+func _place_zombie(distance: float) -> Zombie:
+	var from := game.local_player().global_position
+	var offset := Vector3.INF
+	for i in 16:
+		var side := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0) * distance
+		if game.nav.is_clear(from, from + side, 0.4):
+			offset = side
+			break
+	assert_true(offset.is_finite(), "clear floor beside the player")
 	var zombie := game.spawn_zombie(0)
 	zombie.speed = 0.0
 	zombie.hp = 100000.0
@@ -114,7 +123,7 @@ func test_tearing_and_nailing_boards_sound_different() -> void:
 func test_a_shotgun_blast_gives_one_shot_and_one_hit() -> void:
 	_start_round()
 	game.state.players[1].weapons = [Shop.new_weapon(&"shotgun")]
-	var zombie := _place_zombie(Vector3(0, 0, -1.6))
+	var zombie := _place_zombie(1.6)
 	var player := game.local_player()
 	await wait_physics_frames(3)
 	player.command.look_along(zombie.global_position + Vector3.UP - player.eye_position())
@@ -128,7 +137,7 @@ func test_a_shotgun_blast_gives_one_shot_and_one_hit() -> void:
 ## Real shots, so this also covers what the host tells the shooter.
 func test_headshots_have_their_own_marker() -> void:
 	_start_round()
-	var zombie := _place_zombie(Vector3(0, 0, -3.0))
+	var zombie := _place_zombie(3.0)
 	var player := game.local_player()
 	await wait_physics_frames(3)
 	for aim: Array in [[1.0, &"marker", &"marker_head"], [Zombie.HEAD_HEIGHT + 0.1, &"marker_head", &"marker"]]:
@@ -196,7 +205,7 @@ func test_buying_hurting_and_regenerating() -> void:
 
 func test_a_close_zombie_growls_soon_and_often() -> void:
 	_start_round()
-	_place_zombie(Vector3(0, 0, 3.0))
+	_place_zombie(3.0)
 	# Too far to be attacked, so growls are all there is to hear.
 	await wait_seconds(5.0)
 	var growls := heard.count(&"growl")
@@ -268,7 +277,7 @@ func test_walking_makes_steps_and_standing_or_teleporting_does_not() -> void:
 func test_zombies_and_the_downed() -> void:
 	_start_round()
 	sounds.set_physics_process(false)
-	var zombie := _place_zombie(Vector3(0, 0, 2.0))
+	var zombie := _place_zombie(2.0)
 	zombie.set_physics_process(false)
 	_carry(zombie, Vector3(1.5 / 60.0, 0, 0), 120)
 	assert_between(_steps().size(), 3, 5)

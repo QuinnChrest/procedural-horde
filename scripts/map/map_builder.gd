@@ -46,9 +46,10 @@ func setup(state: GameState) -> void:
 	Shapes.body(self, Vector3(extent.x + 40, 0.2, extent.y + 40), Vector3(extent.x / 2, -0.1, extent.y / 2), Layers.WORLD)
 	_look.build()
 	_build_floors()
-	_build_edges()
+	# Before the walls, which have windows only where nothing tall stands.
 	for prop in _layout.props:
 		_build_prop(prop)
+	_build_edges()
 	for i in _layout.windows.size():
 		_build_window(i)
 		_refresh_window(i)
@@ -56,6 +57,7 @@ func setup(state: GameState) -> void:
 		_build_door(i)
 	for i in _layout.stations.size():
 		_build_station(i)
+	_look.dress()
 	state.window_changed.connect(_refresh_window)
 	state.door_opened.connect(_open_door)
 	state.box_changed.connect(_refresh_box)
@@ -141,7 +143,8 @@ func _build_wall(edge: Vector3i, bottom: float, top: float) -> void:
 	_look.wall(edge, bottom, top)
 
 
-## Local +X runs along the prop when it is longer than it is wide.
+## Local +Z faces into the room, from the wall behind the prop. For one that stands free,
+## local +X runs along it when it is longer than it is wide.
 func _build_prop(prop: Dictionary) -> void:
 	var first: Vector2i = prop.cells[0]
 	var last: Vector2i = prop.cells[-1]
@@ -149,8 +152,16 @@ func _build_prop(prop: Dictionary) -> void:
 	node.position = (MapLayout.cell_center(first) + MapLayout.cell_center(last)) / 2
 	if absi(last.y - first.y) > absi(last.x - first.x):
 		node.rotation.y = PI / 2
+	var wall := Vector3(prop.wall.x, 0, prop.wall.y)
+	if prop.wall != Vector2i.ZERO:
+		node.rotation.y = atan2(-wall.x, -wall.z)
 	add_child(node)
 	var size: Vector3 = _look.prop(node, prop.kind)
+	_look.stand(prop, size.y, node)
+	if prop.wall != Vector2i.ZERO:
+		# Up against the wall, with the space it leaves in front of it.
+		var depth := absf(Vector3(last.x - first.x, 0, last.y - first.y).dot(wall)) + 1.0
+		node.position += wall * (depth * MapLayout.CELL / 2 - THICK / 2 - size.z / 2 - 0.01)
 	if prop.kind in _look.round_props():
 		var round_shape := CylinderShape3D.new()
 		round_shape.radius = size.x / 2
@@ -172,6 +183,8 @@ func _edge_node(edge: Vector3i, a: Vector2i, b: Vector2i) -> Node3D:
 func _build_window(id: int) -> void:
 	var window := _layout.windows[id]
 	var node := _edge_node(window.edge, window.inside, window.outside)
+	if MapLayout.is_upstairs(window.outside):
+		_look.way_up(node)
 	var full := Vector3(MapLayout.CELL, OPENING_HEIGHT, 0.12)
 	var middle := Vector3.UP * OPENING_HEIGHT / 2
 	Shapes.body(node, full, middle, Layers.WINDOW_FRAME)

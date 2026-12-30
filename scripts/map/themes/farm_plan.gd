@@ -19,21 +19,37 @@ const BUILDINGS := {
 	&"house": [&"kitchen", &"parlour"], &"barn": [&"barn", &"tack"],
 	&"stable": [&"stable", &"feed"], &"coop": [&"coop", &"shed"],
 }
+const HOUSE := [&"kitchen", &"parlour", &"bedroom"]
 const FIELDS := [&"corn", &"corn", &"wheat", &"pasture"]
-## What may stand in each kind of room, as [kind, length in cells].
-const PROPS := {
-	&"yard": [[&"tractor", 2], [&"cart", 2], [&"bale", 1], [&"well", 1], [&"trough", 2], [&"logs", 2], [&"barrels", 1]],
-	&"kitchen": [[&"table", 2], [&"stove", 1], [&"cupboard", 1], [&"barrels", 1]],
-	&"parlour": [[&"bed", 2], [&"cupboard", 1], [&"table", 2]],
-	&"barn": [[&"haystack", 2], [&"bale", 1], [&"post", 1], [&"crates", 1], [&"cart", 2]],
-	&"tack": [[&"workbench", 2], [&"crates", 1], [&"barrels", 1], [&"post", 1]],
-	&"stable": [[&"stall", 2], [&"trough", 2], [&"bale", 1], [&"post", 1]],
-	&"feed": [[&"sacks", 1], [&"crates", 1], [&"bale", 1], [&"barrels", 1]],
-	&"coop": [[&"nests", 2], [&"nests", 2], [&"crates", 1], [&"sacks", 1]],
-	&"shed": [[&"workbench", 2], [&"barrels", 1], [&"crates", 1], [&"logs", 2]],
-	&"pen": [[&"trough", 2], [&"bale", 1], [&"bale", 1]],
-	&"maze": [[&"barrels", 1], [&"crates", 1]],
-	&"garden": [[&"scarecrow", 1], [&"barrels", 1], [&"crates", 1]],
+## What stands in each kind of room: see MapPlan.sets_for.
+const SETS := {
+	&"yard": {loose = [[&"tractor", 2, 1], [&"well", 1, 1], [&"chopping", 1, 1]],
+		may = [[[&"logs", 2], [&"kindling", 1]], [[&"trough", 2], [&"pump", 1]], [[&"cart", 2]], [[&"barrels", 1], [&"crates", 1]], [[&"bale", 1], [&"bale", 1]], [[&"churns", 1]]]},
+	&"kitchen": {middle = [[&"dining", 2, 1]],
+		must = [[[[&"stove", 1], [&"counter", 2], [&"sink", 1]], [[&"stove", 1], [&"counter", 1], [&"sink", 1]], [[&"stove", 1], [&"sink", 1]], [[&"stove", 1]]]],
+		may = [[[&"dresser", 1], [&"pantry", 1]], [[&"dresser", 1]], [[&"pantry", 1]], [[&"kindling", 1]]]},
+	&"parlour": {middle = [[&"card_table", 2, 1]],
+		must = [[[[&"bookcase", 1], [&"fireplace", 2], [&"bookcase", 1]], [[&"fireplace", 2]], [[&"bookcase", 1]]]],
+		may = [[[&"sofa", 2], [&"side_table", 1]], [[&"sofa", 2]], [[&"piano", 1]], [[&"clock", 1]], [[&"side_table", 1], [&"armchair", 1]]]},
+	&"bedroom": {must = [[[[&"bed", 1, 2]], [[&"small_bed", 2]]]],
+		may = [[[&"wardrobe", 1], [&"dressing", 1]], [[&"wardrobe", 1]], [[&"washstand", 1]], [[&"small_bed", 2], [&"toy_box", 1]], [[&"toy_box", 1]], [[&"dressing", 1]]]},
+	&"barn": {middle = [[&"cart", 2, 1], [&"post", 1, 1], [&"bale", 1, 1]],
+		must = [[[[&"haystack", 2], [&"bale", 1]], [[&"haystack", 2]], [[&"bale", 1]]]],
+		may = [[[&"feed_bins", 2]], [[&"tool_rack", 2]], [[&"loft_ladder", 1], [&"bale", 1]], [[&"churns", 1], [&"barrels", 1]], [[&"haystack", 2], [&"bale", 1]], [[&"tool_rack", 2], [&"crates", 1]], [[&"bale", 1], [&"bale", 1]]]},
+	&"tack": {must = [[[[&"saddles", 2], [&"harness", 1]], [[&"saddles", 2]], [[&"harness", 1]]]],
+		may = [[[&"workbench", 2]], [[&"boots", 1], [&"crates", 1]], [[&"harness", 1]], [[&"barrels", 1]], [[&"shelf", 1]]]},
+	&"stable": {must = [[[[&"manger", 1], [&"manger", 1], [&"manger", 1]], [[&"manger", 1], [&"manger", 1]], [[&"manger", 1]]]],
+		may = [[[&"manger", 1], [&"manger", 1], [&"manger", 1]], [[&"manger", 1], [&"manger", 1]], [[&"feed_bins", 2]], [[&"harness", 1]], [[&"bale", 1], [&"bale", 1]]]},
+	&"feed": {must = [[[[&"sacks", 1], [&"sacks", 1], [&"grain_bin", 1]], [[&"sacks", 1], [&"grain_bin", 1]], [[&"sacks", 1]]]],
+		may = [[[&"scales", 1]], [[&"shelf", 1], [&"shelf", 1]], [[&"feed_bins", 2]], [[&"sacks", 1], [&"barrels", 1]]]},
+	&"coop": {must = [[[[&"nests", 2], [&"nests", 2]], [[&"nests", 2]], [[&"egg_crates", 1]]]],
+		may = [[[&"perches", 2]], [[&"egg_crates", 1], [&"sacks", 1]], [[&"feeder", 1]], [[&"nests", 2]]]},
+	&"shed": {must = [[[[&"workbench", 2], [&"shelf", 1]], [[&"workbench", 2]], [[&"shelf", 1]]]],
+		may = [[[&"logs", 2]], [[&"mower", 1]], [[&"engine", 1], [&"barrels", 1]], [[&"tool_rack", 2]], [[&"shelf", 1]]]},
+	&"pen": {may = [[[&"trough", 2]], [[&"hay_rack", 2]], [[&"bale", 1], [&"bale", 1]]]},
+	&"maze": {},
+	&"garden": {loose = [[&"scarecrow", 1, 1]],
+		may = [[[&"compost", 1], [&"potting", 2]], [[&"compost", 1]], [[&"potting", 2]], [[&"barrels", 1]]]},
 }
 ## What the plans here place themselves, as [kind, cells across, cells deep].
 const FIXTURES := [[&"silo", 3, 3], [&"giant", 1, 1], [&"haywall", 1, 1], [&"lamp", 1, 1]]
@@ -50,8 +66,8 @@ func open_kinds() -> Array:
 	return [&"yard", &"pen", &"garden", &"maze"]
 
 
-func props_for(kind: StringName) -> Array:
-	return PROPS[kind]
+func sets_for(kind: StringName) -> Dictionary:
+	return SETS[kind]
 
 
 ## The silo carries its own lanterns, and pens and mazes have a light in their clearing.
@@ -68,7 +84,7 @@ func through() -> Array:
 ## Bedrooms over the whole house.
 func storey() -> Dictionary:
 	var house := _find_building(&"house")
-	return {building = house, rect = _layout.buildings[house].rect, kinds = [&"parlour", &"parlour"]}
+	return {building = house, rect = _layout.buildings[house].rect, kinds = [&"bedroom", &"bedroom"]}
 
 
 ## Drawn with the open side at the bottom, then turned.
@@ -174,9 +190,6 @@ func _furnish(room: int) -> void:
 			_divide(rect, MapLayout.Edge.RAIL, 3, &"lamp")
 		&"barn", &"stable":
 			_add_stalls(room)
-		&"tack", &"shed", &"feed", &"coop", &"kitchen", &"parlour":
-			if _rng.chance(0.7):
-				_add_nook(room)
 
 
 ## Rails that stick out from the long walls, on both sides if there is still an aisle.

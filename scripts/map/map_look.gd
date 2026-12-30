@@ -15,6 +15,8 @@ const LAMP := Color(1.0, 0.76, 0.46)
 const TIMBER := Color(0.36, 0.25, 0.16)
 const DOOR := Color(0.42, 0.27, 0.16)
 
+## The size of the glass in a window upstairs that nobody comes through, and how high it is.
+const UPPER_PANE := Vector3(1.02, 1.12, 1.0)
 ## Light with no direction, against the palette's own.
 const AMBIENT := 0.4
 ## How much brighter than white the face of a lamp is.
@@ -23,23 +25,62 @@ const GLOW := 1.8
 var _map: MapBuilder
 var _layout: MapLayout
 var _palette: Dictionary
+## Draws what stands in rooms and hangs on walls. Each theme makes its own.
+var _furniture: Furniture
+## How tall the things on each cell are.
+var _heights: Dictionary[Vector2i, float] = {}
+var _blocked: Dictionary[Vector2i, bool] = {}
+## How high what is drawn in a cell reaches, such as the back of a shelf. It can be more
+## than the height that anyone bumps into.
+var _tops: Dictionary[Vector2i, float] = {}
+## What pane_at found, by edge.
+var _panes: Dictionary[Vector3i, Vector3] = {}
 
 
 func _init(map: MapBuilder, layout: MapLayout, palettes: Array[Dictionary]) -> void:
 	_map = map
 	_layout = layout
 	_palette = palettes[layout.look]
+	_blocked = layout.blocked_cells()
+	for station in layout.stations:
+		if Shop.is_solid(station.kind):
+			_heights[station.cell] = 2.0
 
 
 func build() -> void:
 	_build_sky()
 	var extent := Vector3(_layout.size.x, 0, _layout.size.y) * CELL
-	Shapes.box(_map, Vector3(extent.x + 160, 0.2, extent.z + 160), extent / 2 + Vector3.DOWN * 0.14, _ground(_palette.ground))
+	Shapes.box(_map, Vector3(extent.x + 80, 0.2, extent.z + 80), extent / 2 + Vector3.DOWN * 0.14, _ground(_palette.ground))
 	for i in _layout.rooms.size():
 		_build_room(i)
 	for building in _layout.buildings:
 		_build_roof(building)
 	_build_land()
+	_map.add_child(EdgeFog.create(_layout, (_palette.horizon as Color).lerp(_palette.ambient, 0.35)))
+
+
+## Called by MapBuilder for each prop, with its height, before it is turned to its wall.
+func stand(prop_here: Dictionary, height: float, node: Node3D) -> void:
+	var floor_height := MapLayout.STOREY if MapLayout.is_upstairs(prop_here.cells[0]) else 0.0
+	var top := height
+	for piece: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		top = maxf(top, (piece.global_transform * piece.get_aabb()).end.y - floor_height)
+	for cell: Vector2i in prop_here.cells:
+		_heights[cell] = height
+		_tops[cell] = top
+
+
+func height_at(cell: Vector2i) -> float:
+	return _heights.get(cell, 0.0)
+
+
+func is_blocked(cell: Vector2i) -> bool:
+	return _blocked.has(cell)
+
+
+## Adds the small things, once all the big ones stand.
+func dress() -> void:
+	_furniture.dress()
 
 
 # --- For themes to fill in ---
@@ -114,10 +155,11 @@ func _covered(rect: Rect2i) -> Array[Rect2i]:
 	return [rect] as Array[Rect2i] if MapLayout.is_upstairs(rect.position) else _layout.without_stairs(rect)
 
 
-## A ceiling, with its middle this high above the floor.
+## A ceiling, with its middle about this high above the floor. It hangs a little lower, or
+## the feet of walls and posts upstairs would flicker through it.
 func _lay_ceiling(rect: Rect2i, height: float, thick: float, look: Material) -> void:
 	for piece in _covered(rect):
-		Shapes.box(_map.ceiling, Vector3(piece.size.x * CELL, thick, piece.size.y * CELL), MapLayout.rect_center(piece) + Vector3.UP * height, look)
+		Shapes.box(_map.ceiling, Vector3(piece.size.x * CELL, thick, piece.size.y * CELL), MapLayout.rect_center(piece) + Vector3.UP * (height - 0.01), look)
 
 
 ## The ground under the upper floor.
@@ -171,27 +213,162 @@ func _banister() -> Color:
 	return TIMBER
 
 
-## Panes seen from outside, for themes that do not draw their own.
-func _has_outer_panes() -> bool:
-	return true
+## True for some of the outer walls, where there is a window to look through.
+func has_pane(edge: Vector3i) -> bool:
+	return pane_at(edge) != Vector3.ZERO
 
 
-## A dark window that nothing can come through, in some of the outer walls upstairs.
-func _pane(edge: Vector3i, at: Vector3, across: Vector3) -> void:
+## The glass in an outer wall that nobody comes through: width, height and how far up it is,
+## or zero. This is the only place that decides on such windows, so that each one goes right
+## through its wall, with a room behind it. Ask only once all furniture stands.
+func pane_at(edge: Vector3i) -> Vector3:
+	if not _panes.has(edge):
+		_panes[edge] = _find_pane(edge)
+	return _panes[edge]
+
+
+func _find_pane(edge: Vector3i) -> Vector3:
 	var cells := MapLayout.edge_cells(edge)
-	var outer := 0 if _layout.room_at(cells[0]) == MapLayout.OUTSIDE else 1
-	if _layout.room_at(cells[outer]) != MapLayout.OUTSIDE or _layout.room_at(cells[1 - outer]) == MapLayout.OUTSIDE:
-		return
+	if _layout.edges.get(edge, MapLayout.Edge.OPEN) != MapLayout.Edge.WALL:
+		return Vector3.ZERO
+	var is_upstairs := MapLayout.is_upstairs(cells[0])
+	# Upstairs, a lower roof may be all there is beyond a wall.
+	var is_out := func(cell: Vector2i) -> bool: return _layout.building_at(cell if is_upstairs and _has_flat_roofs() else MapLayout.flat(cell)) == MapLayout.OUTSIDE
+	var outer := 0 if is_out.call(cells[0]) else 1
+	var inside := cells[1 - outer]
+	var building := _layout.building_at(MapLayout.flat(inside))
+	if building == MapLayout.OUTSIDE or not is_out.call(cells[outer]) or _layout.room_at(inside) == MapLayout.OUTSIDE:
+		return Vector3.ZERO
 	var is_taken := _layout.stations.any(func(station: Dictionary) -> bool:
-		return station.cell == cells[1 - outer] and station.cell + station.wall_dir == cells[outer])
-	if is_taken or _hash(edge.x * 3 + edge.z, edge.y) < 0.5 or _layout.building_at(MapLayout.flat(cells[outer])) != MapLayout.OUTSIDE:
-		return
+		return station.cell in cells and station.cell + station.wall_dir in cells)
+	var above := edge + Vector3i(MapLayout.UP.x, MapLayout.UP.y, 0)
+	# The way up to a window covers the wall below it, and stairs run past the wall beside them.
+	var is_covered: bool = not is_upstairs and (_layout.is_stair(inside) or _layout.edges.get(above, MapLayout.Edge.OPEN) == MapLayout.Edge.WINDOW)
+	if is_taken or is_covered:
+		return Vector3.ZERO
+	var kind: StringName = _layout.buildings[building].kind
+	var pane := UPPER_PANE if is_upstairs else _lower_pane(kind)
+	var chance := 0.65 if is_upstairs else _pane_chance(kind)
+	var is_hidden := cells.any(func(cell: Vector2i) -> bool: return maxf(height_at(cell), _tops.get(cell, 0.0)) > pane.z)
+	if is_hidden or _hash(edge.x * 3 + edge.z, edge.y) < 1.0 - chance:
+		return Vector3.ZERO
+	return pane
+
+
+## The glass on the ground floor of a kind of building, as pane_at gives it. Smaller and
+## higher than a way in, so that nobody mistakes it for one.
+func _lower_pane(_kind: StringName) -> Vector3:
+	return Vector3(0.8, 0.8, 1.3)
+
+
+## How many of the walls that could have a window on the ground floor do.
+func _pane_chance(_kind: StringName) -> float:
+	return 0.5
+
+
+## True when windows upstairs can look out over the roofs beside them.
+func _has_flat_roofs() -> bool:
+	return false
+
+
+## True for windows on the ground floor that are round.
+func _has_portholes() -> bool:
+	return false
+
+
+## A wall with glass in it, to see through both ways. Nothing can come in.
+func _glazed_wall(edge: Vector3i, at: Vector3, across: Vector3, bottom: float, top: float) -> void:
+	var cells := MapLayout.edge_cells(edge)
 	var along := Vector3(across.z, 0, across.x)
-	for i: int in [0, 1] if _has_outer_panes() else [1 - outer]:
-		var face := at + across * (i * 2 - 1) * MapBuilder.THICK / 2 + Vector3.UP * 1.6
-		Shapes.box(_map, along * 1.02 + Vector3.UP * 1.12 + across * 0.05, face, _trim())
-		for half: float in [-0.23, 0.23]:
-			Shapes.box(_map, along * 0.4 + Vector3.UP * 0.96 + across * 0.07, face + along * half, Color(0.07, 0.1, 0.15))
+	var half := MapBuilder.THICK / 2
+	var pane := pane_at(edge)
+	var foot := pane.z
+	var head := pane.z + pane.y
+	var side := (CELL - pane.x) / 2
+	var is_round := _has_portholes() and not MapLayout.is_upstairs(cells[0])
+	var middle := at + Vector3.UP * (foot + pane.y / 2)
+	for i in 2:
+		var look := _surface(cells[i], cells[1 - i])
+		var face := at + across * half * (i - 0.5)
+		for part: Array in [[CELL, bottom, foot, 0.0], [CELL, head, top, 0.0], [side, foot, head, (pane.x + side) / 2], [side, foot, head, -(pane.x + side) / 2]]:
+			Shapes.box(_map, along * part[0] + across * half + Vector3.UP * (part[2] - part[1]), face + along * part[3] + Vector3.UP * (part[1] + part[2]) / 2, look)
+		if is_round:
+			_round_off(middle + across * half * (2 * i - 1), across * (2 * i - 1), along, pane.x / 2, look)
+	if is_round:
+		var tube := _ring(middle, across, pane.x / 2, MapBuilder.THICK + 0.1)
+		tube.material_override = Shapes.material(_trim())
+	else:
+		var deep := across * (MapBuilder.THICK + 0.06)
+		for end: float in [-0.5, 0.5]:
+			Shapes.box(_map, along * 0.08 + Vector3.UP * (pane.y + 0.08) + deep, middle + along * end * pane.x, _trim())
+			Shapes.box(_map, along * (pane.x + 0.08) + Vector3.UP * 0.08 + deep, middle + Vector3.UP * end * pane.y, _trim())
+		Shapes.box(_map, along * 0.04 + Vector3.UP * pane.y + across * 0.05, middle, _trim())
+		if pane.y > 0.5:
+			Shapes.box(_map, along * pane.x + Vector3.UP * 0.04 + across * 0.05, middle, _trim())
+	Shapes.box(_map, along * pane.x + Vector3.UP * pane.y + across * 0.012, middle, _glass()).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Fills the corners of a square hole, seen from one side, to leave a round one.
+func _round_off(middle: Vector3, out: Vector3, along: Vector3, radius: float, look: Material) -> void:
+	const STEPS := 24
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_normal(out)
+	for n in STEPS:
+		var rim: Array[Vector3] = []
+		var edge: Array[Vector3] = []
+		for m: int in [n, n + 1]:
+			var way := Vector2.from_angle(m * TAU / STEPS)
+			rim.append(middle + (along * way.x + Vector3.UP * way.y) * radius)
+			way /= maxf(absf(way.x), absf(way.y))
+			edge.append(middle + (along * way.x + Vector3.UP * way.y) * radius)
+		var corners: Array[Vector3] = [rim[0], edge[0], edge[1], rim[0], edge[1], rim[1]]
+		# Clockwise, as seen from this side.
+		if along.cross(Vector3.UP).dot(out) > 0.0:
+			corners.reverse()
+		for corner in corners:
+			tool.add_vertex(corner)
+	tool.set_material(look)
+	var fill := MeshInstance3D.new()
+	fill.mesh = tool.commit()
+	_map.add_child(fill)
+
+
+## A short round tube through a wall.
+func _ring(middle: Vector3, across: Vector3, radius: float, depth: float) -> MeshInstance3D:
+	var shape := TorusMesh.new()
+	shape.inner_radius = radius - 0.03
+	shape.outer_radius = radius + 0.04
+	shape.rings = 24
+	shape.ring_segments = 8
+	var ring := MeshInstance3D.new()
+	ring.mesh = shape
+	ring.position = middle
+	ring.basis = Basis(Quaternion(Vector3.UP, across)).scaled_local(Vector3(1, depth / 0.07, 1))
+	_map.add_child(ring)
+	return ring
+
+
+static var _glass_material: StandardMaterial3D
+static func _glass() -> StandardMaterial3D:
+	if _glass_material == null:
+		_glass_material = StandardMaterial3D.new()
+		_glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glass_material.albedo_color = Color(0.5, 0.6, 0.66, 0.1)
+		_glass_material.roughness = 0.12
+	return _glass_material
+
+
+## What zombies walk up to a window upstairs, as each theme has it. The node is on the floor
+## in the window, with local +Z out of it. A ledge runs out to RAMP_TOP, and from there it
+## falls to the ground at RAMP_FOOT. Nobody can bump into any of this.
+func way_up(_node: Node3D) -> void:
+	pass
+
+
+## How high the way up is above the floor inside, this far out from the window.
+static func slope_at(out: float) -> float:
+	return -MapLayout.STOREY * clampf(inverse_lerp(-Zombie.RAMP_TOP, -Zombie.RAMP_FOOT, out), 0.0, 1.0)
 
 
 ## Props that are round, so that nobody bumps into corners that are not there.
@@ -309,6 +486,7 @@ func _fill_room(middle: Vector3, size: Vector3, color: Color) -> void:
 	var tint := sky.lerp(color, 0.55)
 	probe.ambient_color = tint * (sky.get_luminance() / tint.get_luminance())
 	probe.ambient_color_energy = AMBIENT
+	probe.cull_mask &= ~Layers.FOG
 	_map.add_child(probe)
 
 
@@ -336,8 +514,9 @@ func wall(edge: Vector3i, bottom: float, top: float) -> void:
 	# Upstairs they start at the ceiling below, or there would be a gap between storeys.
 	if MapLayout.is_upstairs(Vector2i(edge.x, edge.y)) and bottom == 0.0:
 		bottom = HEIGHT - MapLayout.STOREY
-		if _layout.edges[edge] == MapLayout.Edge.WALL:
-			_pane(edge, at, across)
+	if has_pane(edge):
+		_glazed_wall(edge, at, across, bottom, top)
+		return
 	# Two thin layers, because each side of a wall faces a different room.
 	var cells := MapLayout.edge_cells(edge)
 	for i in 2:

@@ -214,3 +214,34 @@ func test_a_climber_unfolds_smoothly_as_it_dies() -> void:
 		return figure.head_middle()
 	assert_almost_eq(pose.call(20, 0.2), pose.call(1, 0.2), Vector3.ONE * 0.001)
 	assert_lt(pose.call(1, 0.2).z, pose.call(1, 1.0).z - 0.2, "still leans in at first")
+
+
+## A horde pressing on someone against a wall once squeezed them through it.
+func test_a_horde_cannot_push_anyone_through_a_wall() -> void:
+	for map_seed in range(430, 434):
+		_begin(map_seed)
+		var layout := game.layout
+		var blocked := layout.blocked_cells()
+		# Plain outer wall, with room in front of it for a crowd.
+		for edge: Vector3i in layout.edges:
+			var cells := MapLayout.edge_cells(edge)
+			if layout.room_at(cells[0]) == MapLayout.OUTSIDE:
+				cells.reverse()
+			var out := cells[1] - cells[0]
+			var is_free := [0, 1].all(func(n: int) -> bool: return layout.room_at(cells[0] - out * n) == layout.start_room and not blocked.has(cells[0] - out * n))
+			if layout.edges[edge] != MapLayout.Edge.WALL or layout.room_at(cells[1]) != MapLayout.OUTSIDE or not is_free:
+				continue
+			var across := Vector3(out.x, 0, out.y)
+			var along := Vector3(-across.z, 0, across.x)
+			var wall := MapLayout.edge_center(edge)
+			var player := game.local_player()
+			# As it was a moment before someone went through, held there by three.
+			player.teleport(wall - across * 0.1)
+			for at: Vector2 in [Vector2(0.4, 0.48), Vector2(0.4, -0.51), Vector2(0.485, -0.03)]:
+				var zombie := game.spawn_zombie(0)
+				zombie.set_physics_process(false)
+				zombie.place(wall - across * at.x + along * at.y)
+			await wait_physics_frames(60 * 3)
+			var deepest := (player.global_position - wall).dot(across)
+			assert_lt(deepest, -0.2, "seed %d, at %s" % [map_seed, edge])
+			break

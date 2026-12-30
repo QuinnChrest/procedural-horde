@@ -4,6 +4,7 @@ extends VBoxContainer
 
 const HELP := "Click a key to change it. Esc always opens the menu."
 const LIST_HEIGHT := 290
+const NOTE_WIDTH := 400
 
 var _buttons: Dictionary[StringName, Array] = {}
 var _note := Label.new()
@@ -14,7 +15,9 @@ var _waiting := []
 func _init() -> void:
 	add_theme_constant_override(&"separation", 6)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size.y = 46
+	# Without a width it would wrap at every letter while its tab is hidden, and make
+	# the whole list taller than the screen.
+	_note.custom_minimum_size = Vector2(NOTE_WIDTH, 46)
 	add_child(_note)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = LIST_HEIGHT

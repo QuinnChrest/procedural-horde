@@ -5,8 +5,10 @@ extends AStar2D
 var _layout: MapLayout
 var _blocked: Dictionary[Vector2i, bool]
 var _open_doors: Dictionary[Vector3i, bool] = {}
-## The floor in front of each solid station, by the cell the station fills.
+## The floor in front of goods and furniture, by the cells they fill.
 var _fronts: Dictionary[Vector2i, Vector2i] = {}
+## The cells outside windows upstairs.
+var _ledges: Dictionary[Vector2i, bool] = {}
 
 
 func _init(layout: MapLayout) -> void:
@@ -15,6 +17,13 @@ func _init(layout: MapLayout) -> void:
 	for station in layout.stations:
 		if Shop.is_solid(station.kind):
 			_fronts[station.cell] = station.cell - station.wall_dir
+	for prop in layout.props:
+		if prop.wall != Vector2i.ZERO:
+			for cell: Vector2i in prop.cells:
+				var front := cell
+				while prop.cells.has(front):
+					front -= prop.wall
+				_fronts[cell] = front
 	var cells: Array[Vector2i] = []
 	for y in layout.size.y:
 		for x in layout.size.x:
@@ -30,6 +39,13 @@ func _init(layout: MapLayout) -> void:
 	for flight in layout.stairs:
 		connect_points(_id(flight.cells[-1]), _id(flight.landing))
 	for window in layout.windows:
+		if MapLayout.is_upstairs(window.outside):
+			# Up from the foot, and nowhere else but in. No one walks through what they climb on.
+			_ledges[window.outside] = true
+			add_point(_id(window.outside), MapLayout.flat(window.outside))
+			connect_points(_id(window.ramp[-1]), _id(window.outside), false)
+			for cell: Vector2i in window.ramp.slice(0, -1):
+				_blocked[cell] = true
 		connect_points(_id(window.outside), _id(window.inside), false)
 	for cell in _blocked:
 		set_point_disabled(_id(cell))
@@ -51,6 +67,21 @@ func find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 		for id in get_id_path(_id(from), _id(to)):
 			path.append(Vector2i(id % _layout.size.x, id / _layout.size.x))
 	return path
+
+
+## Where to walk to for someone at this point. Beside something that stands free, that is
+## the side they are on.
+func open_cell_at(point: Vector3) -> Vector2i:
+	var cell := _layout.cell_at(point)
+	if not _blocked.has(cell) or _fronts.has(cell):
+		return _nearest_open(cell)
+	var best := _nearest_open(cell)
+	for dir in MapLayout.DIRS:
+		var next := cell + dir
+		if _has(next) and not _blocked.has(next) and _is_passable(cell, next) \
+				and MapLayout.cell_center(next).distance_squared_to(point) < MapLayout.cell_center(best).distance_squared_to(point):
+			best = next
+	return best
 
 
 ## True when a body of this radius can walk straight from a to b.
@@ -127,7 +158,7 @@ func _nearest_open(cell: Vector2i) -> Vector2i:
 
 
 func _has(cell: Vector2i) -> bool:
-	return _layout.in_bounds(cell) or (MapLayout.is_upstairs(cell) and _layout.room_at(cell) != MapLayout.OUTSIDE)
+	return _layout.in_bounds(cell) or _ledges.has(cell) or (MapLayout.is_upstairs(cell) and _layout.room_at(cell) != MapLayout.OUTSIDE)
 
 
 func _id(cell: Vector2i) -> int:
