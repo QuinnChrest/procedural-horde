@@ -11,6 +11,9 @@ const WINDOW_BOARDS := 8
 const WINDOW_FRAME := 16
 ## Targets for the "use" key only.
 const INTERACT := 32
+## Upper floors and stairs. They stop bullets, sight and the "use" key, but not bodies,
+## which are told how high the floor is by MapLayout.floor_at.
+const FLOORS := 64
 
 ## What cameras draw, a separate set from the physics layers above. Everything else is on 1.
 ## Your own arms and gun, which mirrors must not show floating in the air.

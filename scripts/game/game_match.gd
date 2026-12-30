@@ -173,6 +173,8 @@ func is_edge_boarded(edge: Vector3i) -> bool:
 
 ## Id of the window this point is inside, or -1.
 func window_near(point: Vector3) -> int:
+	if point.y > MapLayout.STOREY / 2:
+		return -1
 	for i in layout.windows.size():
 		var center := MapLayout.edge_center(layout.windows[i].edge)
 		if Vector2(center.x - point.x, center.z - point.z).length() < 0.55:
@@ -190,6 +192,9 @@ func window_offset(id: int, point: Vector3) -> Vector2:
 
 ## Id of the open window whose frame a body at this point is in, or -1.
 func frame_at(point: Vector3) -> int:
+	# All windows are on the ground. Someone may be walking about over one.
+	if point.y > MapLayout.STOREY / 2:
+		return -1
 	for id in layout.windows.size():
 		var offset := window_offset(id, point)
 		if offset.x > Zombie.FRAME_FROM and offset.x < Zombie.FRAME_TO and absf(offset.y) < 0.65:
@@ -224,6 +229,8 @@ func crowd_push(zombie: Zombie) -> Vector3:
 	var push := Vector3.ZERO
 	for other: Zombie in zombies.values():
 		var offset := zombie.global_position - other.global_position
+		if absf(offset.y) > MapLayout.STOREY / 2:
+			continue
 		offset.y = 0
 		var distance := offset.length()
 		if other != zombie and distance < 0.65:
@@ -382,7 +389,7 @@ func swing() -> void:
 ## Appends [zombie id, headshot] to hits, and returns where the ray stopped.
 func _trace(player: Player, direction: Vector3, reach: float, hits: Array) -> Vector3:
 	var from := player.eye_position()
-	var query := PhysicsRayQueryParameters3D.create(from, from + direction * reach, Layers.WORLD | Layers.ZOMBIES)
+	var query := PhysicsRayQueryParameters3D.create(from, from + direction * reach, Layers.WORLD | Layers.FLOORS | Layers.ZOMBIES)
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return query.to
@@ -508,7 +515,7 @@ func _send_snapshot() -> void:
 	var horde := PackedFloat32Array()
 	for id in zombies:
 		var zombie := zombies[id]
-		horde.append_array([id, zombie.global_position.x, zombie.global_position.z, zombie.rotation.y, zombie.swing])
+		horde.append_array([id, zombie.global_position.x, zombie.global_position.y, zombie.global_position.z, zombie.rotation.y, zombie.swing])
 	for peer in _ready_peers:
 		if peer != 1:
 			_receive_snapshot.rpc_id(peer, bodies, horde)
@@ -519,10 +526,10 @@ func _receive_snapshot(bodies: Array, horde: PackedFloat32Array) -> void:
 	for body: Array in bodies:
 		if players.has(body[0]):
 			players[body[0]].apply_host_position(body[1], body[2], body[3], body[4], body[5])
-	for i in range(0, horde.size(), 5):
+	for i in range(0, horde.size(), 6):
 		var zombie: Zombie = zombies.get(int(horde[i]))
 		if zombie != null:
-			zombie.set_remote(Vector3(horde[i + 1], 0, horde[i + 2]), horde[i + 3], horde[i + 4])
+			zombie.set_remote(Vector3(horde[i + 1], horde[i + 2], horde[i + 3]), horde[i + 4], horde[i + 5])
 
 
 @rpc("authority", "call_local", "reliable")
@@ -574,10 +581,10 @@ func _kill_zombie(id: int) -> void:
 	# One already half through a window tumbles in on its face, not back through the wall.
 	tween.tween_property(body, ^"rotation:x", -1.5 if past > 0.0 else 1.5, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	# Rests on its back instead of halfway into the floor.
-	tween.parallel().tween_property(body, ^"position:y", 0.12, 0.35)
+	tween.parallel().tween_property(body, ^"position:y", from.origin.y + 0.12, 0.35)
 	tween.parallel().tween_method(body.go_limp, 0.0, 1.0, 0.45)
 	tween.tween_interval(1.2)
-	tween.tween_property(body, ^"position:y", -0.6, 0.5)
+	tween.tween_property(body, ^"position:y", from.origin.y - 0.6, 0.5)
 	tween.tween_callback(body.queue_free)
 
 

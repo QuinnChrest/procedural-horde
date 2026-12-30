@@ -39,13 +39,13 @@ func _chase_on(map_seed: int) -> void:
 	for room in game.layout.rooms.size():
 		# The far corner of the last part: the hardest place to get to.
 		var cell: Vector2i = game.layout.parts(room)[-1].end - Vector2i.ONE
-		while blocked.has(cell):
+		while blocked.has(cell) or game.layout.is_stair(cell):
 			cell.x -= 1
 		player.teleport(MapLayout.cell_center(cell))
 		var arrived := func() -> bool:
 			game.state.players[1].hp = 1e9
 			return game.zombies.values().all(func(zombie: Zombie) -> bool:
-				var steps := game.nav.find_path(MapLayout.world_to_cell(zombie.global_position), cell).size()
+				var steps := game.nav.find_path(game.layout.cell_at(zombie.global_position), cell).size()
 				return steps > 0 and steps <= NEAR)
 		await wait_until(arrived, 60.0)
 		assert_true(arrived.call(), "seed %d, %s" % [map_seed, game.layout.kinds[room]])

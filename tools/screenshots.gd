@@ -11,7 +11,14 @@ const SETTINGS := "user://test_screenshots.cfg"
 var _main: Main
 
 
+## Runs out of sight, without taking the keyboard or mouse from whoever is at the computer.
+func _process(_delta: float) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
 func _ready() -> void:
+	get_window().unfocusable = true
+	get_window().position = Vector2i(-8000, -8000)
 	DirAccess.make_dir_recursive_absolute("res://screenshots")
 	if FileAccess.file_exists(BOARD):
 		DirAccess.remove_absolute(BOARD)
@@ -149,11 +156,26 @@ func _shoot_map(prefix: String) -> void:
 	player.bot = null
 	for i in game.layout.rooms.size():
 		var room := game.layout.rooms[i]
-		var at := MapLayout.cell_center(room.position)
-		var middle := (at + MapLayout.cell_center(room.end - Vector2i.ONE)) / 2
+		var blocked := game.layout.blocked_cells()
+		var corners := [room.position, room.end - Vector2i.ONE, Vector2i(room.end.x - 1, room.position.y), Vector2i(room.position.x, room.end.y - 1)]
+		corners = corners.filter(func(cell: Vector2i) -> bool: return not blocked.has(cell) and not game.layout.is_stair(cell))
+		var at := MapLayout.cell_center(corners[0])
 		player.teleport(at)
-		player.command.look_along(middle - at + Vector3.DOWN * 0.4)
+		player.command.look_along(MapLayout.rect_center(room) - at + Vector3.DOWN * 0.4)
 		await _shoot("%s%d_%s" % [prefix, i, game.layout.kinds[i]])
+	for i in game.layout.stairs.size():
+		var flight := game.layout.stairs[i]
+		_stand(player, flight.foot, game.layout.stand_point(flight.cells[-1]))
+		await _shoot("%sstairs_%d_shut" % [prefix, i])
+	for i in game.layout.doors.size():
+		game.state.doors_open[i] = true
+		game.state.door_opened.emit(i)
+	for i in game.layout.stairs.size():
+		var flight := game.layout.stairs[i]
+		_stand(player, flight.foot, game.layout.stand_point(flight.cells[-1]) + Vector3.UP)
+		await _shoot("%sstairs_%d_up" % [prefix, i])
+		_stand(player, flight.landing, game.layout.stand_point(flight.cells[0]) + Vector3.UP)
+		await _shoot("%sstairs_%d_down" % [prefix, i])
 	var overhead := Camera3D.new()
 	add_child(overhead)
 	var centre := Vector3(game.layout.size.x, 0, game.layout.size.y) * MapLayout.CELL / 2

@@ -11,6 +11,8 @@ const LAST := ["Hospital", "Infirmary", "General", "Sanatorium", "Clinic", "Asyl
 
 const PLOTS: Array[StringName] = [&"courtyard", &"open_ward", &"collapsed"]
 const CORRIDOR := 3
+## How far the upper floor reaches from the back of the main block.
+const UPPER_DEPTH := 5
 ## The width of the bays along the sides of a great ward, and how deep they are.
 const BED_BAY := 3
 const BED_BAY_DEPTH := 2
@@ -74,6 +76,17 @@ func is_gap(a: int, b: int) -> bool:
 
 func is_wide(a: int, b: int) -> bool:
 	return super(a, b) or is_gap(a, b)
+
+
+## Along the back of the main block, over the rooms and not the corridors.
+func storey() -> Dictionary:
+	var main := _find_building(&"main")
+	var rect: Rect2i = _layout.buildings[main].rect
+	var axis := 0 if _layout.front.x != 0 else 1
+	if _layout.front[axis] < 0:
+		rect.position[axis] = rect.end[axis] - UPPER_DEPTH
+	rect.size[axis] = UPPER_DEPTH
+	return {building = main, rect = rect, kinds = [&"ward", _rng.pick([&"theatre", &"laboratory", &"pharmacy"])]}
 
 
 ## Drawn with the bay at the bottom, then turned.
@@ -195,13 +208,13 @@ func _park(room: int) -> void:
 
 
 ## Bays along both long walls, with a bed in some, and a broken line of curtains
-## down the middle.
+## down the middle. The corners at the back are kept clear, for stairs.
 func _add_bed_bays(room: int) -> void:
 	var rect := _layout.rooms[room]
 	for is_far: bool in [false, true]:
-		for at in range(BED_BAY, rect.size.x - 1, BED_BAY):
+		for at in range(BED_BAY, rect.size.x - (1 if is_far else 2), BED_BAY):
 			_jut(room, 0, at, is_far, BED_BAY_DEPTH, MapLayout.Edge.HEDGE)
-			if _rng.chance(0.5):
+			if _rng.chance(0.5) and (is_far or at > BED_BAY):
 				var top := rect.end.y - BED_BAY_DEPTH if is_far else rect.position.y
 				_place_square(&"bed", Rect2i(rect.position.x + at - 2, top, 1, BED_BAY_DEPTH))
 	var row := rect.position.y + rect.size.y / 2

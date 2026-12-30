@@ -47,8 +47,8 @@ func _build_room(i: int) -> void:
 func _build_part(i: int, room: Rect2i) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
-	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
-	Shapes.box(_map, size + Vector3.UP * 0.04, middle + Vector3.DOWN * 0.02, _floor(kind))
+	var middle := MapLayout.rect_center(room)
+	_lay_floor(room, _floor(kind))
 	if _layout.building_of[i] == MapLayout.OUTSIDE:
 		if kind == &"garden":
 			_plant_garden(room)
@@ -56,7 +56,7 @@ func _build_part(i: int, room: Rect2i) -> void:
 	var hang := HEIGHT - 0.55
 	if kind in FarmPlan.BUILDINGS[&"house"]:
 		# Thick enough to hide the eaves where a wing's roof runs in over it.
-		Shapes.box(_map.ceiling, size + Vector3.UP * 0.2, middle + Vector3.UP * HEIGHT, Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
+		_lay_ceiling(room, HEIGHT, 0.2, Patterns.material(&"plaster", Color(0.6, 0.56, 0.48)))
 	else:
 		# Barns are open to the rafters, crossed by beams that carry the lamp.
 		var along := 0 if room.size.x >= room.size.y else 2
@@ -140,6 +140,9 @@ func _fence_post(at: Vector3) -> void:
 
 ## The side of a stall, or more fence if it is out of doors.
 func _rail(edge: Vector3i, at: Vector3, top: float) -> void:
+	if at.y > 0.0:
+		super(edge, at, top)
+		return
 	if _layout.building_at(MapLayout.edge_cells(edge)[0]) == MapLayout.OUTSIDE:
 		_fence(edge, at, top)
 		return
@@ -177,7 +180,7 @@ func _build_roof(building: Dictionary) -> void:
 	_add_roof(building.kind, rect, 0 if rect.size.x >= rect.size.y else 1, true)
 	for wing: Rect2i in building.wings:
 		var axis := 0 if wing.end.x == rect.position.x or wing.position.x == rect.end.x else 1
-		if building.kind == &"house":
+		if building.kind == &"house" and rect != _upper_rect():
 			# Runs on into the main roof, as far as its ridge. The ceiling hides it.
 			var reach := rect.size[axis] / 2
 			wing.size[axis] += reach
@@ -189,9 +192,10 @@ func _build_roof(building: Dictionary) -> void:
 ## A roof with its ridge along one axis of a rectangle. Only the main one of a
 ## building has a chimney or a loft door.
 func _add_roof(kind: StringName, rect: Rect2i, axis: int, is_main: bool) -> void:
-	var size := Vector2(rect.size) * CELL
+	var space := _roof_space(rect)
+	var size := space.size
 	var node := Node3D.new()
-	node.position = Vector3(rect.position.x * CELL + size.x / 2, HEIGHT, rect.position.y * CELL + size.y / 2)
+	node.position = Vector3(space.get_center().x, _roof_height(rect), space.get_center().y)
 	if axis == 1:
 		node.rotation.y = PI / 2
 	_map.ceiling.add_child(node)

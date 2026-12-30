@@ -30,7 +30,7 @@ const PAINT := Color(0.72, 0.6, 0.15)
 ## How much of the bay's front is a gate, about as wide as the road outside.
 const GATEWAY := 6.0
 const LEAF := Color(0.16, 0.24, 0.13)
-## Height of the floors above the one you play on.
+## Height of the floors above the ground floor.
 const UPSTAIRS := 6.4
 ## One room in this many has a failing light.
 const FLICKER := 3
@@ -52,13 +52,13 @@ func _build_room(i: int) -> void:
 func _build_part(i: int, room: Rect2i) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
-	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
-	Shapes.box(_map, size + Vector3.UP * 0.04, middle + Vector3.DOWN * 0.02, _floor(kind))
+	var middle := MapLayout.rect_center(room)
+	_lay_floor(room, _floor(kind))
 	if _layout.building_of[i] == MapLayout.OUTSIDE:
 		if kind == &"bay" and room == _layout.rooms[i]:
 			_paint_parking(middle, size)
 		return
-	Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), Patterns.material(&"tiles", Color(0.7, 0.72, 0.7)))
+	_lay_ceiling(room, HEIGHT + 0.05, 0.1, Patterns.material(&"tiles", Color(0.7, 0.72, 0.7)))
 	var along := 0 if size.x >= size.z else 2
 	var count := maxi(1, roundi(size[along] / 5.0))
 	var strip := Vector3(1.5, 0.06, 0.28) if along == 0 else Vector3(0.28, 0.06, 1.5)
@@ -167,18 +167,30 @@ func _hedge(edge: Vector3i, at: Vector3, top: float) -> void:
 
 
 func _hang_curtain_rails(room: Rect2i) -> void:
-	# Two rails along the ceiling, over the ends of the bays.
-	var size := Vector3(room.size.x, 0, room.size.y) * CELL
-	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
-	var is_long := size.x >= size.z
-	for way: float in [-1.0, 1.0]:
-		var out := (size.z if is_long else size.x) / 2 - HospitalPlan.BED_BAY_DEPTH * CELL
-		Shapes.box(_map.ceiling, Vector3(size.x, 0.05, 0.05) if is_long else Vector3(0.05, 0.05, size.z),
-				middle + (Vector3.BACK if is_long else Vector3.RIGHT) * out * way + Vector3.UP * MapBuilder.HEDGE_HEIGHT, STEEL)
+	# Two rails along the ceiling, over the ends of the bays, but not through the stairs.
+	var is_long := room.size.x >= room.size.y
+	var axis := 1 if is_long else 0
+	for is_far: bool in [false, true]:
+		var row := room
+		row.size[axis] = 1
+		row.position[axis] += room.size[axis] - HospitalPlan.BED_BAY_DEPTH if is_far else HospitalPlan.BED_BAY_DEPTH - 1
+		for piece in _layout.without_stairs(row):
+			var at := MapLayout.rect_center(piece) + (Vector3.BACK if is_long else Vector3.RIGHT) * CELL * (-0.5 if is_far else 0.5)
+			Shapes.box(_map.ceiling, Vector3(piece.size.x * CELL, 0.05, 0.05) if is_long else Vector3(0.05, 0.05, piece.size.y * CELL),
+					at + Vector3.UP * MapBuilder.HEDGE_HEIGHT, STEEL)
 
 
 func _trim() -> Color:
 	return CONCRETE
+
+
+func _banister() -> Color:
+	return STEEL.darkened(0.2)
+
+
+## The storeys have their own rows of windows outside: see _add_roof.
+func _has_outer_panes() -> bool:
+	return false
 
 
 ## Where the road meets the bay.
@@ -240,13 +252,19 @@ func _build_roof(building: Dictionary) -> void:
 ## Only the main part has more floors on top.
 func _add_roof(rect: Rect2i, is_main: bool) -> void:
 	var size := Vector3(rect.size.x, 0, rect.size.y) * CELL
-	var middle := Vector3(rect.position.x, 0, rect.position.y) * CELL + size / 2
-	Shapes.box(_map.ceiling, size + Vector3(0.36, 0.4 if is_main else 0.55, 0.36), middle + Vector3.UP * (HEIGHT + (0.31 if is_main else 0.385)), CONCRETE)
+	var middle := MapLayout.rect_center(rect)
 	if not is_main:
+		_add_slab(rect, 0.36, HEIGHT + 0.11, HEIGHT + 0.66, CONCRETE)
 		Shapes.box(_map.ceiling, Vector3(1.6, 0.9, 1.2), middle + Vector3.UP * (HEIGHT + 1.1), STEEL.darkened(0.25))
 		return
 	var foot := HEIGHT + 0.5
-	Shapes.box(_map.ceiling, size + Vector3(0.1, UPSTAIRS, 0.1), middle + Vector3.UP * (foot + UPSTAIRS / 2), _siding(&"main"))
+	# Solid from its ceilings up, which are a storey higher over the part you can go up to.
+	var upper := _upper_rect()
+	for part: Rect2i in [upper, _beside(rect, upper)]:
+		if part.has_area():
+			var top := _roof_height(part)
+			_add_slab(part, 0.36, top + 0.11, top + 0.51, CONCRETE)
+			_add_slab(part, 0.1, top + 0.5, foot + UPSTAIRS, _siding(&"main"))
 	Shapes.box(_map.ceiling, size + Vector3(0.5, 0.4, 0.5), middle + Vector3.UP * (foot + UPSTAIRS + 0.2), CONCRETE)
 	for dir in MapLayout.DIRS:
 		var out := Vector3(dir.x, 0, dir.y)
@@ -255,11 +273,28 @@ func _add_roof(rect: Rect2i, is_main: bool) -> void:
 		var count := floori(length / 2.6)
 		for level in 2:
 			for n in count:
-				var at := middle + out * (absf(size.dot(out)) / 2 + 0.06) + side * length * ((n + 0.5) / count - 0.5) + Vector3.UP * (foot + 1.6 + level * 3.1)
+				var at := middle + out * (absf(size.dot(out)) / 2 + 0.11) + side * length * ((n + 0.5) / count - 0.5) + Vector3.UP * (foot + 1.6 + level * 3.1)
 				var is_lit := _hash(n + level * 31, dir.x * 7 + dir.y * 13) > 0.88
 				Shapes.box(_map.ceiling, side * 1.5 + Vector3.UP * 1.6 + out.abs() * 0.06, at, CONCRETE)
 				Shapes.box(_map.ceiling, side * 1.3 + Vector3.UP * 1.4 + out.abs() * 0.1, at, _glow(Color(0.55, 0.5, 0.3)) if is_lit else GLASS)
 	_hang_sign(middle + Vector3(_layout.front.x, 0, _layout.front.y) * (absf(size.dot(Vector3(_layout.front.x, 0, _layout.front.y))) / 2 + 0.16), foot)
+
+
+## A solid block over a rectangle, sticking out all round, between two heights.
+func _add_slab(rect: Rect2i, out: float, bottom: float, top: float, look: Variant) -> void:
+	var space := _roof_space(rect)
+	var centre := space.get_center()
+	Shapes.box(_map.ceiling, Vector3(space.size.x + out, top - bottom, space.size.y + out), Vector3(centre.x, (top + bottom) / 2, centre.y), look)
+
+
+## What is left of a rectangle beside a strip along one of its sides.
+func _beside(whole: Rect2i, strip: Rect2i) -> Rect2i:
+	var axis := 0 if whole.size.x != strip.size.x else 1
+	var rest := whole
+	rest.size[axis] -= strip.size[axis]
+	if strip.position[axis] == whole.position[axis]:
+		rest.position[axis] = strip.end[axis]
+	return rest
 
 
 ## A lit cross and a sign over the bay.

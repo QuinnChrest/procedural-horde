@@ -33,7 +33,7 @@ func _nearest_visible(player: Player, game: GameMatch) -> Zombie:
 		var distance := player.global_position.distance_to(zombie.global_position)
 		if best != null and distance > player.global_position.distance_to(best.global_position):
 			continue
-		var query := PhysicsRayQueryParameters3D.create(player.eye_position(), zombie.head_point(), Layers.WORLD)
+		var query := PhysicsRayQueryParameters3D.create(player.eye_position(), zombie.head_point(), Layers.WORLD | Layers.FLOORS)
 		if player.get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 			best = zombie
 	return best
@@ -42,7 +42,7 @@ func _nearest_visible(player: Player, game: GameMatch) -> Zombie:
 ## Heads for the best thing it can afford, and buys it on arrival.
 func _shopping(player: Player, game: GameMatch) -> Vector3:
 	var state := player.state()
-	var here := MapLayout.world_to_cell(player.global_position)
+	var here := game.layout.cell_at(player.global_position)
 	for id: int in game.players:
 		if game.state.players[id].life == PlayerState.Life.DOWNED:
 			var friend := game.players[id].global_position
@@ -68,7 +68,7 @@ func _shopping(player: Player, game: GameMatch) -> Vector3:
 			if not game.nav.find_path(here, cell).is_empty():
 				if here == cell and _timer % 20 == 0:
 					game.request(&"door", i)
-				return MapLayout.cell_center(cell)
+				return game.layout.stand_point(cell)
 	return MapLayout.cell_center(game.layout.spawn_cell)
 
 
@@ -93,15 +93,15 @@ func _walk(player: Player, game: GameMatch, goal: Vector3) -> void:
 	var from := player.global_position
 	var next := goal
 	if not game.nav.is_clear(from, goal, Player.RADIUS):
-		var path := game.nav.find_path(MapLayout.world_to_cell(from), MapLayout.world_to_cell(goal))
+		var path := game.nav.find_path(game.layout.cell_at(from), game.layout.cell_at(goal))
 		if path.is_empty():
 			return
 		var index := 0
-		while index + 1 < path.size() and game.nav.is_clear(from, MapLayout.cell_center(path[index + 1]), Player.RADIUS):
+		while index + 1 < path.size() and game.nav.is_clear(from, game.layout.stand_point(path[index + 1]), Player.RADIUS):
 			index += 1
-		next = MapLayout.cell_center(path[index])
+		next = game.layout.stand_point(path[index])
 		if index + 1 < path.size() and from.distance_to(next) < 0.2:
-			next = MapLayout.cell_center(path[index + 1])
+			next = game.layout.stand_point(path[index + 1])
 	var offset := next - from
 	offset.y = 0
 	if offset.length() > 0.12:

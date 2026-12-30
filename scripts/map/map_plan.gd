@@ -52,6 +52,21 @@ func through() -> Array:
 	return []
 
 
+## The upper floor, asked for once the map is turned and in its place: {building, rect,
+## kinds}. The rect is the ground under it, inside the building's main part, and at
+## least twice MIN_SIDE long. The two kinds of room must not be open to the sky.
+func storey() -> Dictionary:
+	return {}
+
+
+## The number of the first building of a kind.
+func _find_building(kind: StringName) -> int:
+	for i in _layout.buildings.size():
+		if _layout.buildings[i].kind == kind:
+			return i
+	return -1
+
+
 ## True for a pair of rooms that must have a way between them, if there is space.
 func must_join(a: int, b: int) -> bool:
 	return is_wide(a, b) or is_gap(a, b)

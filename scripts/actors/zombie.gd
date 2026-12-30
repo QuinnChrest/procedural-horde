@@ -236,7 +236,7 @@ func _think(delta: float) -> void:
 	velocity = steer.limit_length(1.0) * speed
 	velocity.y = 0.0
 	move_and_slide()
-	global_position.y = 0.0
+	global_position.y = _match.layout.floor_at(global_position)
 	_watch_for_stuck(delta)
 
 
@@ -264,16 +264,17 @@ func _can_touch(target: Player) -> bool:
 
 
 func _walk(goal: Vector3) -> Vector3:
-	var here := MapLayout.world_to_cell(global_position)
-	if _match.layout.room_at(here) != MapLayout.OUTSIDE and _match.nav.is_clear(global_position, goal, RADIUS):
+	var layout := _match.layout
+	var here := layout.cell_at(global_position)
+	if layout.room_at(here) != MapLayout.OUTSIDE and _match.nav.is_clear(global_position, goal, RADIUS):
 		_path.clear()
 		_face(goal - global_position)
 		return _direction_to(goal)
 	if _path.is_empty() or _repath <= 0.0:
-		_path = _match.nav.find_path(here, MapLayout.world_to_cell(goal))
+		_path = _match.nav.find_path(here, layout.cell_at(goal))
 		_repath = REPATH_INTERVAL
 		# Skip ahead to the furthest corner that can be walked to directly.
-		while _path.size() > 1 and _match.nav.is_clear(global_position, MapLayout.cell_center(_path[1]), RADIUS):
+		while _path.size() > 1 and _match.nav.is_clear(global_position, layout.stand_point(_path[1]), RADIUS):
 			_path.remove_at(0)
 	if _path.is_empty():
 		return Vector3.ZERO
@@ -283,7 +284,7 @@ func _walk(goal: Vector3) -> Vector3:
 		_face(goal - global_position)
 		return _direction_to(goal)
 	if _path[0] == here and _path.size() > 1:
-		var step := _path[1] - here
+		var step := MapLayout.flat(_path[1]) - MapLayout.flat(here)
 		var window := _match.window_on(MapLayout.edge_between(here, _path[1]))
 		var forward := Vector3(step.x, 0, step.y)
 		var sideways := MapLayout.cell_center(here) - global_position
@@ -299,12 +300,12 @@ func _walk(goal: Vector3) -> Vector3:
 				_match.state.tear_board(window)
 			_idle = 0.0
 			return (forward * 0.3 + sideways).limit_length(1.0)
-		if sideways.length() > 0.2 and _match.layout.kind_between(here, _path[1]) != MapLayout.Edge.OPEN:
+		if sideways.length() > 0.2 and (layout.is_stair(here) or layout.kind_between(here, _path[1]) != MapLayout.Edge.OPEN):
 			return (sideways * 4.0).limit_length(1.0)
 		if window != -1 and _match.is_frame_taken(window, self):
 			_idle = 0.0
 			return Vector3.ZERO
-		if MapLayout.cell_center(_path[1]).distance_to(global_position) < 0.3:
+		if layout.stand_point(_path[1]).distance_to(global_position) < 0.3:
 			_path.remove_at(0)
 		return (forward + sideways * 3.0).limit_length(CLIMB_PACE if window != -1 else 1.0)
 	var point := MapLayout.cell_center(_path[0])

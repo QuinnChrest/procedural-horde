@@ -58,21 +58,24 @@ func _build_room(i: int) -> void:
 func _build_part(i: int, room: Rect2i, is_main: bool) -> void:
 	var kind := _layout.kinds[i]
 	var size := Vector3(room.size.x, 0, room.size.y) * CELL
-	var middle := Vector3(room.position.x, 0, room.position.y) * CELL + size / 2
-	Shapes.box(_map, size + Vector3.UP * 0.04, middle + Vector3.DOWN * 0.02, _floor(kind))
+	var middle := MapLayout.rect_center(room)
+	_lay_floor(room, _floor(kind))
 	if _layout.building_of[i] == MapLayout.OUTSIDE:
 		_snowfall(middle, size - Vector3(1.6, 0, 1.6), 1.1)
 		if kind == &"pad" and is_main:
 			_paint_pad(middle, size)
 			_build_floodlights(middle, size)
 		return
-	Shapes.box(_map.ceiling, size + Vector3.UP * 0.1, middle + Vector3.UP * (HEIGHT + 0.05), METAL.lightened(0.1))
+	_lay_ceiling(room, HEIGHT + 0.05, 0.1, Shapes.material(METAL.lightened(0.1)))
 	var along := 0 if size.x >= size.z else 2
 	for n in roundi(size[along] / 3.0):
-		var rib := Vector3(0.14, 0.12, size.z) if along == 0 else Vector3(size.x, 0.12, 0.14)
-		var at := middle + Vector3.UP * (HEIGHT - 0.06)
-		at[along] += size[along] * ((n + 0.5) / roundi(size[along] / 3.0) - 0.5)
-		Shapes.box(_map.ceiling, rib, at, METAL.darkened(0.35))
+		var line: float = middle[along] + size[along] * ((n + 0.5) / roundi(size[along] / 3.0) - 0.5)
+		for piece in _covered(room):
+			var at := MapLayout.rect_center(piece) + Vector3.UP * (HEIGHT - 0.06)
+			var reach := Vector3(piece.size.x, 0, piece.size.y) * CELL
+			if absf(line - at[along]) < reach[along] / 2:
+				at[along] = line
+				Shapes.box(_map.ceiling, Vector3(0.14, 0.12, reach.z) if along == 0 else Vector3(reach.x, 0.12, 0.14), at, METAL.darkened(0.35))
 	var color: Color = LAMPS[kind]
 	for part: MeshInstance3D in [
 			Shapes.cylinder(_map.ceiling, 0.2, 0.08, middle + Vector3.UP * (HEIGHT - 0.16), DARK),
@@ -130,12 +133,15 @@ func _paint_pad(middle: Vector3, size: Vector3) -> void:
 	Shapes.box(_map, front * 0.4 + side * 1.4 + Vector3.UP * 0.01, middle + Vector3.UP * 0.012, SNOW)
 
 
-## On two corners, inside posts that are already in the way. Opposite ones if possible.
+## On two corners, inside posts that are already in the way. Opposite ones if possible, but
+## never against the wall of an upper floor, which they would come through.
 func _build_floodlights(middle: Vector3, size: Vector3) -> void:
 	var posts: Array[Vector3] = []
+	var upper := Rect2(_upper_rect().grow(1))
 	for way: Vector3 in [Vector3(1, 0, 1), Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1)]:
 		var spot := middle + size * way / 2
-		if _has_post(Vector2i((Vector2(spot.x, spot.z) / CELL).round())):
+		var corner := Vector2(spot.x, spot.z) / CELL
+		if _has_post(Vector2i(corner.round())) and not upper.has_point(corner):
 			posts.append(spot)
 	for corner: Vector3 in posts.slice(0, 2):
 		var inward := (middle - corner).normalized()
@@ -180,6 +186,10 @@ func _trim() -> Color:
 	return METAL.darkened(0.3)
 
 
+func _banister() -> Color:
+	return YELLOW.darkened(0.1)
+
+
 func _fence(edge: Vector3i, at: Vector3, top: float) -> void:
 	Shapes.box(_map, _along(edge, top - 0.1, 0.08), at + Vector3.UP * (top - 0.1) / 2, Patterns.material(&"corrugated", METAL.darkened(0.15)))
 	Shapes.box(_map, _along(edge, 0.12, 0.2), at + Vector3.UP * (top - 0.06), SNOW)
@@ -210,14 +220,15 @@ func _build_roof(building: Dictionary) -> void:
 
 
 func _add_roof(kind: StringName, rect: Rect2i, is_main: bool) -> void:
-	var size := Vector2(rect.size) * CELL
+	var space := _roof_space(rect)
+	var size := space.size
 	var node := Node3D.new()
-	node.position = Vector3(rect.position.x * CELL + size.x / 2, HEIGHT, rect.position.y * CELL + size.y / 2)
-	if size.y > size.x:
+	node.position = Vector3(space.get_center().x, _roof_height(rect), space.get_center().y)
+	if rect.size.y > rect.size.x:
 		node.rotation.y = PI / 2
 	_map.ceiling.add_child(node)
-	var length := maxf(size.x, size.y) + 0.24
-	var width := minf(size.x, size.y) + 0.24
+	var length := (size.y if rect.size.y > rect.size.x else size.x) + 0.24
+	var width := (size.x if rect.size.y > rect.size.x else size.y) + 0.24
 	# A bay is lower than the hut it belongs to.
 	var rise: float = RISE[kind] * (1.0 if is_main else 0.7)
 	_vault(node, length, width, rise, 0.0, PI, _siding(kind))
@@ -533,7 +544,8 @@ func _build_land() -> void:
 	var bounds := _layout.rooms[0]
 	for i in _layout.rooms.size():
 		for part in _layout.parts(i):
-			bounds = bounds.merge(part)
+			if not MapLayout.is_upstairs(part.position):
+				bounds = bounds.merge(part)
 	var from := Vector3(bounds.position.x, 0, bounds.position.y) * CELL
 	var to := Vector3(bounds.end.x, 0, bounds.end.y) * CELL
 	# Snow falls in a ring around the huts, never through a roof.

@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated 2026-12-28. Update this when something is finished, tested or decided.
+Last updated 2026-12-29. Update this when something is finished, tested or decided.
 
 ## Working
 
@@ -8,6 +8,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 - Three map themes, each with four palettes: farm, hospital and polar station. Custom maps can be of a chosen type
 - Three kinds of farm, with L-shaped rooms, stalls, hedges and double doors: a great barn, a silo yard and a corn maze
 - Three kinds of hospital (courtyard, open ward, collapsed corridor) and of station (crashed plane, radar dome, containers)
+- An upper floor on every map, with two flights of stairs: farmhouse bedrooms, a hospital ward, or the top of the science hut
 - Rounds, 24 weapons of which each map has its own few, three perks, wall guns, ammo locker, the Lucky Coffin, doors, boards, melee
 - A model for each gun, with moving parts, recoil and muzzle flash, and a gun range to try them in, with a mirror and every zombie outfit
 - Low-poly clothed characters: six zombie outfits, five ways of walking (one drags a leg), some with an arm missing, a wind-up and swing, a colour for each player, and hands that hold and reload every gun
@@ -34,6 +35,7 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 | Map generation | Automatic checks on 2,000 maps |
 | The three kinds of farm | Automatic tests, including zombies chasing into every room, and screenshots. Floor area, windows and door prices are close to the old farms'. A person played them on 2026-12-28: they played well. Difficulty was not judged separately |
 | The three hospitals and three stations | Automatic tests, including zombies chasing into every room, bots and screenshots. Floor area, windows and door prices are close to the farms', but a courtyard has more doors to buy. A person played a hospital on 2026-12-28 and found the ambulance far too small and the parking lines senseless; both have been redone since. **Not** otherwise judged by a person |
+| Upper floors and stairs | Automatic tests: 2,000 maps, zombies chasing into every room upstairs, walking, shooting and co-op across floors. Screenshots of all nine plots. They add 15 to 30% more floor, two or three doors and no windows. Played by a person on 2026-12-29: "It felt good". Which themes were played was not noted, nor whether narrow stairs make upstairs too good a place to hold out |
 | Seeds | Automatic tests |
 | Gun models and gun range | Automatic tests and screenshots. **Not** yet judged by a person |
 | The 16 guns added after the first eight, and drawing guns per map | Automatic tests and screenshots. Their damage was set close to the first eight by arithmetic. **Not** yet played or judged by a person, nor their borrowed sounds |
@@ -65,8 +67,8 @@ Last updated 2026-12-28. Update this when something is finished, tested or decid
 
 Suggestions, not decisions. Roughly in order of value:
 
-1. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
-2. **Upper floors,** maybe, if maps should get more varied still. Pathfinding cannot do them yet.
+1. **Play upstairs on every theme and into later rounds,** to judge whether holding the stairs makes rounds too easy.
+2. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
 3. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
 4. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`
    and include the licence notices described in ASSETS.md.
@@ -84,6 +86,7 @@ Suggestions, not decisions. Roughly in order of value:
 | Zombie count, health, speed, spawn rate | The curve functions near the top of `scripts/rules/game_state.gd` |
 | Points | The `POINTS_` constants in `scripts/rules/game_state.gd` |
 | Size, rooms, names and furniture of a theme | Its plan, such as `scripts/map/themes/farm_plan.gd` (raise `VERSION`) |
+| Where the upper floor goes | `storey()` in each theme's plan; its stairs are in `scripts/map/map_generator.gd` (raise `VERSION`) |
 | Doors, windows, shops on maps | `scripts/map/map_generator.gd` (raise `VERSION`) |
 | Colours, lighting, how a theme looks | Its look, such as `scripts/map/themes/farm_look.gd`. Changing `LOOKS` alters maps |
 | What all themes share | `scripts/map/map_plan.gd`, `scripts/map/map_look.gd` |

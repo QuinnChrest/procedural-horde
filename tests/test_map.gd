@@ -9,7 +9,7 @@ const BUILDINGS := {
 }
 const OPEN_AREA := {&"farm": &"yard", &"hospital": &"bay", &"station": &"pad"}
 const GOLDEN_DATE := "2027-01-01"
-const GOLDEN := "7:fb9dac12da28a710f026e944ffc996aeea5c1c2ca291a740c8792f020c73eab4"
+const GOLDEN := "8:9509d9d9f6a333c678dbca025b5ae9872c6c1855d95a2abe73a1bef037cd4872"
 
 
 func test_same_seed_gives_the_same_map_whatever_the_global_rng_does() -> void:
@@ -50,7 +50,7 @@ func test_every_map_is_playable() -> void:
 func _problems(layout: MapLayout) -> Array[String]:
 	var problems: Array[String] = []
 	var blocked := layout.blocked_cells()
-	if layout.rooms.size() < 7:
+	if layout.rooms.size() < 9:
 		problems.append("too few rooms")
 	if layout.walkable(true).size() != layout.indoor_cells().size() - blocked.size():
 		problems.append("some floor cannot be reached")
@@ -77,7 +77,7 @@ func _problems(layout: MapLayout) -> Array[String]:
 			continue
 		var building := layout.buildings[layout.building_of[i]]
 		for part in layout.parts(i):
-			if not ([building.rect] + building.wings).any(func(rect: Rect2i) -> bool: return rect.encloses(part)):
+			if not ([building.rect] + building.wings).any(func(rect: Rect2i) -> bool: return rect.encloses(Rect2i(MapLayout.flat(part.position), part.size))):
 				problems.append("room outside its building")
 	var area := 0
 	for i in layout.rooms.size():
@@ -124,6 +124,50 @@ func _problems(layout: MapLayout) -> Array[String]:
 			problems.append("zombies would spawn indoors")
 		if nav.find_path(window.spawn, layout.spawn_cell).is_empty():
 			problems.append("window leads nowhere")
+	problems.append_array(_storey_problems(layout, nav))
+	return problems
+
+
+## Two rooms upstairs, each with its own flight, so that nobody is ever cut off up there.
+func _storey_problems(layout: MapLayout, nav: NavGrid) -> Array[String]:
+	var problems: Array[String] = []
+	var upper := range(layout.rooms.size()).filter(func(i: int) -> bool: return MapLayout.is_upstairs(layout.rooms[i].position))
+	if upper.size() != 2 or layout.stairs.size() != 2:
+		return ["%d upper rooms and %d flights" % [upper.size(), layout.stairs.size()]] as Array[String]
+	if not layout.doorways.any(func(way: Dictionary) -> bool: return way.rooms == upper):
+		problems.append("no free way between the upper rooms")
+	if layout.windows.any(func(window: Dictionary) -> bool: return window.room in upper):
+		problems.append("a window upstairs")
+	if layout.size.y >= MapLayout.UP.y:
+		problems.append("the ground runs into the upper floor")
+	var blocked := layout.blocked_cells()
+	for i in 2:
+		var flight := layout.stairs[i]
+		if flight.rooms[1] != upper[i] or not _is_joined(layout, flight.rooms[0], flight.rooms[1]):
+			problems.append("a flight that cannot be entered")
+		if blocked.has(flight.foot) or blocked.has(flight.landing):
+			problems.append("a blocked flight")
+		for cell: Vector2i in flight.cells:
+			if layout.room_at(cell) != upper[i] or not blocked.has(cell + MapLayout.UP):
+				problems.append("stairs without a hole over them")
+			for dir in MapLayout.DIRS:
+				if flight.cells.has(cell + dir):
+					continue
+				var kind := layout.kind_between(cell, cell + dir)
+				if kind != MapLayout.Edge.WALL and (cell + dir != flight.foot or kind == MapLayout.Edge.OPEN):
+					problems.append("a gap in the walls of the stairs")
+				if cell + MapLayout.UP + dir != flight.landing and layout.kind_between(cell + MapLayout.UP, cell + MapLayout.UP + dir) == MapLayout.Edge.OPEN:
+					problems.append("a hole to fall down")
+		# Each flight must do on its own, both ways.
+		nav.set_point_disabled(nav._id(layout.stairs[1 - i].cells[0]))
+		var there := nav.find_path(layout.spawn_cell, layout.stairs[1 - i].landing)
+		var back := nav.find_path(layout.stairs[1 - i].landing, layout.spawn_cell)
+		nav.set_point_disabled(nav._id(layout.stairs[1 - i].cells[0]), false)
+		if there.is_empty() or back.size() != there.size() or not there.has(flight.cells[1]):
+			problems.append("flight %d leads nowhere" % i)
+		if not nav.is_clear(layout.stand_point(flight.foot), layout.stand_point(flight.landing), 0.3) \
+				or not nav.is_clear(layout.stand_point(flight.landing), layout.stand_point(flight.foot), 0.3):
+			problems.append("no straight way along a flight")
 	return problems
 
 

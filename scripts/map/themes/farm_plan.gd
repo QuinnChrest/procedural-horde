@@ -65,6 +65,12 @@ func through() -> Array:
 	return THROUGH
 
 
+## Bedrooms over the whole house.
+func storey() -> Dictionary:
+	var house := _find_building(&"house")
+	return {building = house, rect = _layout.buildings[house].rect, kinds = [&"parlour", &"parlour"]}
+
+
 ## Drawn with the open side at the bottom, then turned.
 func draw() -> void:
 	_layout.title = "%s %s" % [_rng.pick(FIRST), _rng.pick(LAST)]
