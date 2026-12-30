@@ -175,9 +175,9 @@ func test_the_lobby_shows_everyone_and_the_places_left() -> void:
 
 
 func test_addresses_say_how_they_are_reached() -> void:
-	for at: String in ["100.64.0.1", "100.82.199.108", "100.127.255.255"]:
+	for at: String in ["100.64.0.1", "100.127.255.255"]:
 		assert_true(Menu.is_vpn(at), at)
-	for at: String in ["10.0.0.34", "192.168.1.20", "100.63.0.1", "100.128.0.1"]:
+	for at: String in ["10.0.0.5", "192.168.1.20", "100.63.0.1", "100.128.0.1"]:
 		assert_false(Menu.is_vpn(at), at)
 
 
@@ -222,3 +222,15 @@ func test_the_credits_name_everyone_in_the_asset_list() -> void:
 	main.menu.go(Menu.Page.LICENCES)
 	assert_string_contains(main.menu._licences.text, "Permission is hereby granted")
 	assert_string_contains(main.menu._licences.text, "FreeType")
+
+
+func test_only_the_same_version_may_join() -> void:
+	var ours := Main.version()
+	assert_ne(ours, "")
+	assert_eq(main.refusal(MapGenerator.VERSION, ours), "")
+	var reason := main.refusal(MapGenerator.VERSION, "0.0.9")
+	assert_string_contains(reason, ours)
+	assert_string_contains(reason, "0.0.9")
+	assert_ne(main.refusal(MapGenerator.VERSION + 1, ours), "")
+	main._start_alone()
+	assert_string_contains(main.refusal(MapGenerator.VERSION, ours), "already started")

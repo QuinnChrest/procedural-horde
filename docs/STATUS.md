@@ -72,7 +72,8 @@ Last updated 2026-12-30. Update this when something is finished, tested or decid
 - Friends cannot join a run in progress
 - Playing over the internet needs the host to forward UDP port 24817, or a VPN
 - The leaderboard server trusts the scores it is sent, so a determined player can fake one
-- No exported build that friends could run without Godot
+- The builds are not signed by a paid developer account, so Windows and macOS warn before the first start
+- The Mac build has never been run: there was no Mac to try it on
 - Stereo sound cannot tell front from behind; close zombies growl more often to make up for it
 
 ## Suggested next steps
@@ -83,8 +84,7 @@ Suggestions, not decisions. Roughly in order of value:
 2. **Play a small ward, theatre or bunk room in later rounds,** to judge whether the fullest rooms are too tight.
 3. **Play each hospital and station,** to judge how they look and whether they are as hard as a farm.
 4. **Play co-op on two PCs.** It is the largest untested part, and shows whether its difficulty is right.
-5. **Make an exported Windows build,** so friends can play without installing Godot. Leave out `addons/gut`.
-   The licence notices are already in the game, behind the credits.
+5. **Try the Mac build** on a real Mac, with Apple silicon if possible.
 6. **Host the leaderboard server,** following [server/README.md](../server/README.md). Until then boards are per PC.
 7. **Music,** as CC0 recordings.
 8. **Easier joining,** such as invite codes, so hosts need not forward a port.

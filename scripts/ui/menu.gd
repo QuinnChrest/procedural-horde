@@ -265,6 +265,7 @@ func _build_left(frame: Control) -> void:
 	_licences = _reading(Page.LICENCES)
 	for each: Page in PARENTS:
 		_item(each, "Back", go.bind(PARENTS[each]), 26)
+	_build_version(frame)
 	_name_row = HBoxContainer.new()
 	_name_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_name_row.offset_left = LEFT
@@ -278,6 +279,16 @@ func _build_left(frame: Control) -> void:
 	_name.placeholder_text = "Survivor"
 	_name.custom_minimum_size.x = 230
 	_name_row.add_child(_name)
+
+
+## Friends need the same one to play together.
+func _build_version(frame: Control) -> void:
+	var label := MenuStyle.label(frame, "Version " + Main.version(), 16, MenuStyle.DIM)
+	label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	label.offset_left = -70
+	label.offset_right = -70
+	label.offset_top = 40
 
 
 ## Long text to scroll through.
